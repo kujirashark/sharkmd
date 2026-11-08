@@ -84,6 +84,10 @@ jobs:
       - name: Build Tauri (release)
         run: pnpm exec tauri build ${{ matrix.args }}
 
+      - name: Verify open-core boundary (source + build output)
+        # 公开 Release 前的硬门禁：开源构建不得注入 Pro，产物不得含私有标记或凭证。
+        run: node scripts/verify-open-core.mjs --dist --self-test
+
       - name: Upload bundle as artifact
         uses: actions/upload-artifact@v4
         with:

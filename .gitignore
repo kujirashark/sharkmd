@@ -10,6 +10,25 @@ playwright-report/
 test-results/
 .DS_Store
 .claude/
-.dev.*src-tauri/untitled.md
+.dev.*
+
+# open-core: 私有 Pro 树、凭证与签名材料一律不进开源仓库（EN-01）
+# 注意：必须锚定仓库根目录（前导 /），否则会误伤 src/pro/ 等同名源码目录
+/pro/
+/private/
+/secrets/
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.pfx
+*.key
+*.jks
+*.keystore
+*.mobileprovision
 
 src-tauri/untitled.md
+
+# WorkBuddy 本地会话记忆
+.workbuddy/

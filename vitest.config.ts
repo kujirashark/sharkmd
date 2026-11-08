@@ -4,7 +4,13 @@ import path from 'node:path';
 
 export default defineConfig({
   plugins: [react()],
-  resolve: { alias: { '@': path.resolve(__dirname, 'src') } },
+  resolve: {
+    alias: {
+      '@': path.resolve(__dirname, 'src'),
+      // 开源仓库的测试只验证开源侧 no-op 接缝；私有仓库自带 vitest 配置。
+      '@sharkmd/pro/bridge': path.resolve(__dirname, 'src/pro/bridge.ts'),
+    },
+  },
   test: {
     globals: true,
     environment: 'jsdom',
