@@ -1,0 +1,9 @@
+# Sponsorship entry (v0.5).
+# Pro is not on sale yet, so no payment channel is enabled at this stage.
+# Once a receiving account is confirmed, uncomment ONE of the lines below
+# and replace it with the real account / URL to enable the Sponsor button.
+#
+# github: [kujirashark]
+# custom: ['https://example.com/sponsor']
+
+github: []
