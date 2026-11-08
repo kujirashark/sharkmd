@@ -337,7 +337,7 @@
   border-radius: var(--radius-ctl);
   font-size: 0.9em;
   font-family: var(--font-mono);
-  color: var(--cyan);
+  color: var(--text-primary);
 }
 
 /* Fenced code blocks */

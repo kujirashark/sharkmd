@@ -4,7 +4,7 @@
 
 **本地优先的 Markdown 编辑器 —— 用 Markdown 写，一键交出能直接提交的 Word**
 
-[![status](https://img.shields.io/badge/version-0.4.1-blue)](https://github.com/kujirashark/sharkmd/releases) [![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](https://github.com/kujirashark/sharkmd/releases) [![license](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
+[![status](https://img.shields.io/badge/version-0.4.2-blue)](https://github.com/kujirashark/sharkmd/releases) [![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](https://github.com/kujirashark/sharkmd/releases) [![license](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
 
 [下载安装包](https://github.com/kujirashark/sharkmd/releases) · [快速上手](#-快速开始) · [特性一览](#-为什么选-sharkmd) · [路线图](#-roadmap)
 
@@ -31,7 +31,7 @@ sharkmd 是一款**所见即所得**的本地 Markdown 编辑器：键入即渲�
 | 🗂 **多文件工作流** | 多标签页 + 文件树 + 大纲跳转 + 跨文件搜索 + 图片面板（粘贴自动存 `assets/`） |
 | 💾 **数据可靠** | 300ms 自动保存、原子写盘、崩溃恢复、外部修改检测 |
 | 🛡 **隐私优先** | 文档永不上传；匿名统计默认关闭，同意前零采集零出网，可随时关闭 |
-| 🎨 **深空科技 UI** | 双主题设计语言：三层平面、电光蓝主色、JetBrains Mono 数据字体、微动效（v0.4.1 全新升级） |
+| 🎨 **纸感精致 UI** | 双主题设计语言：浅色暖纸底为默认、低饱和靛蓝主色、JetBrains Mono 数据字体、柔化圆角与微动效（v0.4.2 升级） |
 
 ### 适用人群
 
@@ -155,7 +155,8 @@ pnpm tauri build      # 打包安装器
 - **v0.2**：任务列表 / KaTeX / Mermaid / Shiki + HTML/PDF/真 OOXML DOCX 三格式导出 + 多光标 + 图片面板
 - **v0.3**：跨文件搜索、i18n、列选择、三平台打包
 - **v0.4**：英文拼写检查、应用内更新检查
-- **v0.4.1**：全新「深空科技」双主题 UI；open-core 隔离基座与匿名埋点 SDK（默认关闭）
+- **v0.4.1**：open-core 隔离基座与匿名埋点 SDK（默认关闭）
+- **v0.4.2**：「纸感精致」双主题 UI——浅色暖纸默认、深靛蓝主色、石墨暖灰深色主题
 
 ### 🚧 v0.5（验证版 · 免费）
 - [ ] 首启隐私开关 UI、埋点接收端与数据看板

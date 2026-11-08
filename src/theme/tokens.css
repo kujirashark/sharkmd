@@ -1,52 +1,54 @@
 /* ==========================================================================
- * sharkmd "Deep Space" design tokens
- * Dual-theme token definitions. All legacy variable names (--bg/--fg/...)
- * are kept as aliases for backward compatibility with existing rules.
+ * sharkmd "Paper & Ink" design tokens（纸感精致）
+ * Light-first, warm paper surfaces + low-saturation indigo accent.
+ * Dark theme is a warm graphite sibling (same hue family, softer indigo).
+ * All legacy variable names (--bg/--fg/...) are kept as aliases.
  * ========================================================================== */
 
-/* --- Light theme ------------------------------------------------------- */
+/* --- Light theme: warm paper ------------------------------------------- */
 :root[data-theme='light'] {
   /* Surfaces: 3-layer elevation (bg < panel < elevated) */
-  --surface-bg: #f7f8fa;
+  --surface-bg: #f7f7f5;
   --surface-panel: #ffffff;
   --surface-elevated: #ffffff;
-  --surface-inset: #eef1f5;
+  --surface-inset: #f2f1ef;
 
-  /* Text */
-  --text-primary: #16212e;
-  --text-secondary: #5b6b7c;
-  --text-faint: #8b98a8;
+  /* Text: near-black print contrast */
+  --text-primary: #1f2328;
+  --text-secondary: #6b7280;
+  --text-faint: #9ca3af;
 
-  /* Accent: electric blue */
-  --accent-strong: #1f6feb;
-  --accent-soft: #e7f0fe;
-  --accent-glow: rgba(31, 111, 235, 0.16);
+  /* Accent: deep indigo, low saturation */
+  --accent-strong: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-soft: #eef0fd;
+  --accent-glow: rgba(79, 70, 229, 0.12);
 
-  /* Secondary accent: data cyan */
-  --cyan: #0f9d94;
-  --cyan-soft: #dcf5f2;
+  /* Secondary: teal reserved for status dots / dirty marks only */
+  --cyan: #0d9488;
+  --cyan-soft: #e6f4f2;
 
-  /* Semantic (GitHub-light aligned, WCAG AA on light surfaces) */
+  /* Semantic (WCAG AA on light surfaces) */
   --success: #1a7f37;
   --warning: #9a6700;
   --danger: #cf222e;
 
-  /* Lines & shadows */
-  --line: #dfe3ea;
-  --line-soft: #e8ecf1;
-  --surface-hover: #e6ebf2;
-  --shadow-menu: 0 8px 28px rgba(22, 33, 46, 0.12);
-  --shadow-dialog: 0 16px 48px rgba(22, 33, 46, 0.18);
+  /* Lines: warm gray hairlines */
+  --line: #e7e5e4;
+  --line-soft: #eeedeb;
+  --surface-hover: #f0efec;
+  --shadow-menu: 0 8px 28px rgba(31, 35, 40, 0.1);
+  --shadow-dialog: 0 16px 48px rgba(31, 35, 40, 0.16);
 
   /* Motion */
   --dur-fast: 120ms;
   --dur-med: 200ms;
   --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
 
-  /* Radii */
-  --radius-ctl: 4px;
-  --radius-input: 8px;
-  --radius-float: 12px;
+  /* Radii: slightly softer */
+  --radius-ctl: 6px;
+  --radius-input: 10px;
+  --radius-float: 14px;
 
   /* Fonts */
   --font-ui: 'Inter', system-ui, -apple-system, 'Segoe UI', 'PingFang SC',
@@ -65,33 +67,34 @@
   --mono: var(--font-mono);
 }
 
-/* --- Dark theme: "Deep Space" ------------------------------------------ */
+/* --- Dark theme: warm graphite ------------------------------------------ */
 :root[data-theme='dark'] {
-  --surface-bg: #0d1117;
-  --surface-panel: #121821;
-  --surface-elevated: #1b2330;
-  --surface-inset: #0a0e14;
+  --surface-bg: #17181c;
+  --surface-panel: #1d1f24;
+  --surface-elevated: #26282f;
+  --surface-inset: #131418;
 
-  --text-primary: #e6edf5;
-  --text-secondary: #97a4b5;
-  --text-faint: #64748b;
+  --text-primary: #e8e9ec;
+  --text-secondary: #a2a5ae;
+  --text-faint: #6e7178;
 
-  --accent-strong: #3d8bff;
-  --accent-soft: #12233f;
-  --accent-glow: rgba(61, 139, 255, 0.22);
+  --accent-strong: #818cf8;
+  --accent-hover: #93a0f9;
+  --accent-soft: #26283c;
+  --accent-glow: rgba(129, 140, 248, 0.16);
 
-  --cyan: #2bd9c7;
-  --cyan-soft: #0e2a2b;
+  --cyan: #34b3a5;
+  --cyan-soft: #16302e;
 
   --success: #3fb950;
   --warning: #d29922;
   --danger: #f85149;
 
-  --line: #232c3b;
-  --line-soft: #1a2230;
-  --surface-hover: #223046;
-  --shadow-menu: 0 8px 28px rgba(0, 0, 0, 0.55);
-  --shadow-dialog: 0 16px 48px rgba(0, 0, 0, 0.65);
+  --line: #2e3037;
+  --line-soft: #24262c;
+  --surface-hover: #2a2d34;
+  --shadow-menu: 0 8px 28px rgba(0, 0, 0, 0.5);
+  --shadow-dialog: 0 16px 48px rgba(0, 0, 0, 0.6);
 
   /* Legacy aliases */
   --bg: var(--surface-panel);
