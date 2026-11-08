@@ -1,0 +1,150 @@
+/* ==========================================================================
+ * sharkmd "Deep Space" design tokens
+ * Dual-theme token definitions. All legacy variable names (--bg/--fg/...)
+ * are kept as aliases for backward compatibility with existing rules.
+ * ========================================================================== */
+
+/* --- Light theme ------------------------------------------------------- */
+:root[data-theme='light'] {
+  /* Surfaces: 3-layer elevation (bg < panel < elevated) */
+  --surface-bg: #f7f8fa;
+  --surface-panel: #ffffff;
+  --surface-elevated: #ffffff;
+  --surface-inset: #eef1f5;
+
+  /* Text */
+  --text-primary: #16212e;
+  --text-secondary: #5b6b7c;
+  --text-faint: #8b98a8;
+
+  /* Accent: electric blue */
+  --accent-strong: #1f6feb;
+  --accent-soft: #e7f0fe;
+  --accent-glow: rgba(31, 111, 235, 0.16);
+
+  /* Secondary accent: data cyan */
+  --cyan: #0f9d94;
+  --cyan-soft: #dcf5f2;
+
+  /* Semantic (GitHub-light aligned, WCAG AA on light surfaces) */
+  --success: #1a7f37;
+  --warning: #9a6700;
+  --danger: #cf222e;
+
+  /* Lines & shadows */
+  --line: #dfe3ea;
+  --line-soft: #e8ecf1;
+  --surface-hover: #e6ebf2;
+  --shadow-menu: 0 8px 28px rgba(22, 33, 46, 0.12);
+  --shadow-dialog: 0 16px 48px rgba(22, 33, 46, 0.18);
+
+  /* Motion */
+  --dur-fast: 120ms;
+  --dur-med: 200ms;
+  --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
+
+  /* Radii */
+  --radius-ctl: 4px;
+  --radius-input: 8px;
+  --radius-float: 12px;
+
+  /* Fonts */
+  --font-ui: 'Inter', system-ui, -apple-system, 'Segoe UI', 'PingFang SC',
+    'Microsoft YaHei', sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, 'SFMono-Regular',
+    Menlo, monospace;
+
+  /* --- Legacy aliases (old names keep working) --- */
+  --bg: var(--surface-panel);
+  --fg: var(--text-primary);
+  --muted: var(--text-secondary);
+  --accent: var(--accent-strong);
+  --code-bg: var(--surface-inset);
+  --border: var(--line);
+  --panel-bg: var(--surface-elevated);
+  --mono: var(--font-mono);
+}
+
+/* --- Dark theme: "Deep Space" ------------------------------------------ */
+:root[data-theme='dark'] {
+  --surface-bg: #0d1117;
+  --surface-panel: #121821;
+  --surface-elevated: #1b2330;
+  --surface-inset: #0a0e14;
+
+  --text-primary: #e6edf5;
+  --text-secondary: #97a4b5;
+  --text-faint: #64748b;
+
+  --accent-strong: #3d8bff;
+  --accent-soft: #12233f;
+  --accent-glow: rgba(61, 139, 255, 0.22);
+
+  --cyan: #2bd9c7;
+  --cyan-soft: #0e2a2b;
+
+  --success: #3fb950;
+  --warning: #d29922;
+  --danger: #f85149;
+
+  --line: #232c3b;
+  --line-soft: #1a2230;
+  --surface-hover: #223046;
+  --shadow-menu: 0 8px 28px rgba(0, 0, 0, 0.55);
+  --shadow-dialog: 0 16px 48px rgba(0, 0, 0, 0.65);
+
+  /* Legacy aliases */
+  --bg: var(--surface-panel);
+  --fg: var(--text-primary);
+  --muted: var(--text-secondary);
+  --accent: var(--accent-strong);
+  --code-bg: var(--surface-inset);
+  --border: var(--line);
+}
+
+/* --- Global defaults ---------------------------------------------------- */
+:root {
+  background: var(--surface-bg);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  height: 100vh;
+  /* Smooth cross-fade when switching themes */
+  transition: background-color var(--dur-med) var(--ease),
+    color var(--dur-med) var(--ease);
+}
+
+body {
+  margin: 0;
+  height: 100vh;
+  overflow: hidden;
+  font-family: var(--font-ui);
+}
+
+/* Data / coordinate / shortcut values use the mono font */
+.menu-shortcut,
+.findbar-count,
+.breadcrumb,
+.statusbar,
+.code-block code,
+.mermaid-error,
+.mermaid-loading {
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+}
+
+/* Universal focus ring */
+:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 1px;
+}
+
+::selection {
+  background: var(--accent-glow);
+}
+
+/* Thin scrollbars everywhere, themed */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
