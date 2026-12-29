@@ -1,30 +1,194 @@
-import { test, expect } from '@playwright/test';
-import { writeFileSync, mkdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { test, expect, type Page } from '@playwright/test';
 
-const fixtureDir = join(tmpdir(), 'sharkmd-e2e');
-mkdirSync(fixtureDir, { recursive: true });
-const mdPath = join(fixtureDir, 'hello.md');
-writeFileSync(mdPath, '# Hello\n\nWorld **bold**.\n');
+// 浏览器运行真实 React/TipTap，桌面文件接口使用每个页面独立的内存文件，避免触碰用户目录。
+async function openEditor(page: Page, startup: boolean | 'home' = false) {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript((startup) => {
+    const incoming = startup === true ? ['/外部 资料/导入 文件.MD'] : [];
+    const handlers = new Map<number, () => void>();
+    const events = new Map<number, string>();
+    let next = 0;
+    const files: Record<string, string> = {
+      '/notes/a.md': '# 标题\n\nHello **bold** world.\n',
+      '/notes/b.md': '第二篇',
+      '/外部 资料/导入 文件.MD': '# 外部文档\n\n| A | B |\n| - | - |\n| 1 | |\n\n```\nhello\n```\n\n行内 $x$ 和 **一 *二* 三**。',
+    };
+    Object.assign(window, {
+      isTauri: true,
+      __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: (_event: string, id: number) => events.delete(id) },
+      openExternal: (paths: string[]) => {
+        incoming.push(...paths);
+        for (const [id, name] of events) if (name === 'files:open') handlers.get(id)?.();
+      },
+      __TAURI_INTERNALS__: {
+        metadata: { currentWindow: { label: 'main' } },
+        transformCallback: (cb: () => void) => { handlers.set(++next, cb); return next; },
+        invoke: async (cmd: string, args: { path: string; content: string; handler: number; event: string; options?: { directory?: boolean } }) => {
+          switch (cmd) {
+            case 'plugin:event|listen': events.set(args.handler, args.event); return args.handler;
+            case 'plugin:event|unlisten': return;
+            case 'take_open_files': return incoming.splice(0);
+            case 'plugin:dialog|open': return args.options?.directory ? '/notes' : ['/外部 资料/导入 文件.MD'];
+            case 'list_drafts': return [];
+            case 'get_settings': return { theme: 'light', language: 'zh-CN', lastRootPath: startup === 'home' ? null : '/notes' };
+            case 'set_settings': return;
+            case 'read_dir': return Object.keys(files).filter((p) => p.startsWith('/notes/')).map((path) => ({ path, name: path.split('/').pop(), isDir: false, isMd: true }));
+            case 'open_file': return { text: files[args.path], mtimeMs: 1, format: { encoding: 'UTF-8', crlf: false } };
+            case 'create_file':
+              if (args.path in files) throw { code: 'file_exists' };
+              files[args.path] = '';
+              return;
+            case 'save_document': case 'save_file':
+              files[args.path] = args.content;
+              return { mtimeMs: 2 };
+            case 'watch': case 'save_draft': case 'delete_draft': return;
+            default: throw new Error(cmd);
+          }
+        },
+      },
+    });
+  }, startup);
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  if (startup) return errors;
+  await page.locator('.file-tree .file').filter({ hasText: 'a.md' }).click();
+  await expect(page.locator('.ProseMirror h1')).toHaveText('标题');
+  return errors;
+}
 
-test('user opens .md file, types, sees inline formatting', async ({ page }) => {
-  await page.goto('/');
-  await page.click('text=选择目录');
-  await page.fill('input[placeholder="工作目录"]', fixtureDir);
-  await page.click('text=选择目录'); // confirm
-  // Since MVP uses window.prompt, the prompt dialog itself cannot be
-  // automated reliably from a plain browser. Use the in-page test hook
-  // exposed only in dev mode to inject the file directly.
-  await page.evaluate(async (p) => {
-    // @ts-ignore hook exposed in dev only
-    await window.__sharkmd_open?.(p);
-  }, mdPath);
-  await expect(page.locator('h1')).toContainText('Hello');
-  // Type "## Test" to verify the markdown input rule promotes it to H2.
-  await page.locator('.ProseMirror').click();
+test('首页操作、切换主题和工作目录，窄窗口下工具栏可用', async ({ page }) => {
+  const errors = await openEditor(page, 'home');
+  await expect(page.locator('.welcome')).toBeVisible();
+  await expect(page.locator('.sidebar')).toHaveCount(0);
+  await page.getByRole('button', { name: '新建文件' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByTitle('深色', { exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.getByRole('button', { name: '打开文件夹' }).click();
+  await expect(page.locator('.file-tree .file')).toHaveCount(2);
+  await page.getByRole('button', { name: '打开文件', exact: true }).click();
+  await expect(page.locator('.ProseMirror h1')).toHaveText('外部文档');
+  await page.setViewportSize({ width: 1024, height: 680 });
+  await expect(page.locator('.toolbar')).toBeVisible();
+  expect(await page.locator('.toolbar').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.locator('.file-tree .file').first().click();
+  await expect(page.locator('.file-tree [aria-current="page"]')).toHaveText('a.md');
+  await page.getByTitle('浅色', { exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  expect(errors).toEqual([]);
+});
+
+test('快捷键和工具栏共用链接输入框，编辑后保留原文字', async ({ page }) => {
+  const errors = await openEditor(page);
+  await page.locator('.ProseMirror p').click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Control+Shift+ArrowRight');
+  await page.keyboard.press('Control+k');
+  await page.getByTestId('prompt-input').fill('https://example.com/one');
+  await page.keyboard.press('Enter');
+  const link = page.locator('.ProseMirror a');
+  await expect(link).toHaveText('Hello');
+  await link.click();
+  await page.getByRole('button', { name: /^插入链接/ }).click();
+  await expect(page.getByTestId('prompt-input')).toHaveValue('https://example.com/one');
+  await page.getByTestId('prompt-input').fill('https://example.com/two');
+  await page.getByTestId('prompt-ok').click();
+  await expect(link).toHaveAttribute('href', 'https://example.com/two');
+  await expect(page.locator('.ProseMirror p')).toHaveText('Hello bold world.');
+  expect(errors).toEqual([]);
+});
+
+test('粘贴 Markdown 表格后保留上文，代码块粘贴保持原文', async ({ page }) => {
+  const errors = await openEditor(page);
+  const editor = page.locator('.ProseMirror');
+  await editor.locator('p').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  const paste = (text: string) => editor.evaluate((el, text) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', text);
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  }, text);
+  await paste('| 甲 | 乙 |\n| - | - |\n| 1 | |\n\n```\nabc\n```');
+  await expect(editor.locator('th')).toHaveCount(2);
+  await expect(editor.locator('strong')).toHaveText('bold');
+  await editor.locator('pre code').click();
+  await page.keyboard.press('End');
+  await paste('**123**');
+  await expect(editor.locator('pre code')).toHaveText('abc**123**');
+  expect(errors).toEqual([]);
+});
+
+test('外部启动、运行中再打开、文件对话框共用现有标签', async ({ page }) => {
+  const errors = await openEditor(page, true);
+  await expect(page.locator('.ProseMirror h1')).toHaveText('外部文档');
+  await expect(page.locator('.ProseMirror th')).toHaveCount(2);
+  await expect(page.locator('.ProseMirror pre code')).toHaveText('hello');
+  await expect(page.locator('.ProseMirror .math-inline')).toBeVisible();
+  await expect(page.locator('.ProseMirror strong')).toHaveText('一 二 三');
+  await page.evaluate(() => {
+    const app = window as unknown as { openExternal: (paths: string[]) => void };
+    app.openExternal(['/notes/a.md', '/notes/b.md']);
+  });
+  await expect(page.getByRole('tab')).toHaveCount(3);
+  await expect(page.locator('.ProseMirror')).toHaveText('第二篇');
+  await page.keyboard.press('Control+o');
+  await expect(page.locator('.ProseMirror h1')).toHaveText('外部文档');
+  await expect(page.getByRole('tab')).toHaveCount(3);
+  expect(errors).toEqual([]);
+});
+
+test('键入 Markdown、切换标签、关闭再打开时内容完整', async ({ page }) => {
+  const errors = await openEditor(page);
+  const editor = page.locator('.ProseMirror');
+  await editor.locator('p').click();
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
   await page.keyboard.type('## Test');
-  await expect(page.locator('h2')).toContainText('Test');
+  await expect(editor.locator('h2')).toHaveText('Test');
+  await page.locator('.file-tree .file').filter({ hasText: 'b.md' }).click();
+  await expect(editor).toHaveText('第二篇');
+  await expect(page.getByRole('tab').filter({ hasText: 'a.md' })).not.toHaveClass(/dirty/);
+  await page.getByRole('tab').filter({ hasText: 'a.md' }).locator('.close').click();
+  await page.locator('.file-tree .file').filter({ hasText: 'a.md' }).click();
+  await expect(editor.locator('h2')).toHaveText('Test');
+  await expect(editor.locator('strong')).toHaveText('bold');
+  expect(errors).toEqual([]);
+});
+
+test('快捷键新建、插入代码块、保存、关闭和重开', async ({ page }) => {
+  const errors = await openEditor(page);
+  await page.keyboard.press('Control+n');
+  await page.getByTestId('prompt-input').fill('code');
+  await page.getByTestId('prompt-ok').click();
+  await expect(page.getByRole('tab', { selected: true })).toContainText('code.md');
+  await page.getByRole('button', { name: /^代码块/ }).click();
+  const code = page.locator('.ProseMirror pre code');
+  await expect(code).toHaveCount(1);
+  await code.click();
+  await page.keyboard.type('const value = 42');
+  await page.keyboard.press('Control+s');
+  await page.keyboard.press('Control+w');
+  await expect(page.getByRole('tab')).toHaveCount(1);
+  await page.locator('.file-tree .file').filter({ hasText: 'code.md' }).click();
+  await expect(code).toHaveText('const value = 42');
+  expect(errors).toEqual([]);
+});
+
+test('查找替换后立即刷新结果，撤销后恢复原文', async ({ page }) => {
+  const errors = await openEditor(page);
+  await page.keyboard.press('Control+f');
+  await page.locator('.findbar-input').fill('Hello bold');
+  await expect(page.locator('.findbar-count')).toHaveText('1 / 1');
+  await page.getByTitle('切换替换').click();
+  await page.getByPlaceholder('替换为').fill('你好');
+  await page.locator('.findbar-replace-btn').first().click();
+  await expect(page.locator('.ProseMirror p')).toHaveText('你好 world.');
+  await expect(page.locator('.findbar-count')).toHaveText('无结果');
+  await page.locator('.ProseMirror p').click();
+  await page.keyboard.press('Control+z');
+  await expect(page.locator('.ProseMirror p')).toHaveText('Hello bold world.');
+  await expect(page.locator('.findbar-count')).toHaveText('1 / 1');
+  expect(errors).toEqual([]);
 });
