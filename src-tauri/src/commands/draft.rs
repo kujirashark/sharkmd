@@ -33,7 +33,7 @@ pub async fn save_draft(file_id: String, json: String, path: Option<String>) -> 
         "saved_at_ms": chrono::Utc::now().timestamp_millis(),
         "json": json,
     });
-    tokio::fs::write(&p, serde_json::to_vec(&meta)?).await?;
+    super::fs::write_atomic(&p, &serde_json::to_vec(&meta)?).await?;
     Ok(())
 }
 
@@ -46,7 +46,7 @@ pub async fn list_drafts() -> AppResult<Vec<DraftEntry>> {
     let mut out = Vec::new();
     let mut rd = tokio::fs::read_dir(&dir).await?;
     while let Some(e) = rd.next_entry().await? {
-        if e.file_type().await?.is_file() {
+        if e.file_type().await?.is_file() && e.path().extension().is_some_and(|ext| ext == "json") {
             if let Ok(bytes) = tokio::fs::read(e.path()).await {
                 if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) {
                     out.push(DraftEntry {

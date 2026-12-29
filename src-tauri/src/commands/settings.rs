@@ -1,7 +1,7 @@
 use crate::commands::draft::data_dir;
 use crate::error::AppResult;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -46,7 +46,10 @@ pub fn settings_path() -> PathBuf {
 
 #[tauri::command(rename_all = "camelCase")]
 pub async fn get_settings() -> AppResult<Settings> {
-    let p = settings_path();
+    read_settings(&settings_path()).await
+}
+
+async fn read_settings(p: &Path) -> AppResult<Settings> {
     if !p.exists() {
         return Ok(Settings {
             theme: "light".into(),
@@ -65,10 +68,28 @@ pub async fn get_settings() -> AppResult<Settings> {
 
 #[tauri::command(rename_all = "camelCase")]
 pub async fn set_settings(s: Settings) -> AppResult<()> {
-    if let Some(parent) = settings_path().parent() {
+    write_settings(&settings_path(), &s).await
+}
+
+async fn write_settings(path: &Path, s: &Settings) -> AppResult<()> {
+    if let Some(parent) = path.parent() {
         tokio::fs::create_dir_all(parent).await?;
     }
-    let bytes = serde_json::to_vec(&s)?;
-    tokio::fs::write(settings_path(), bytes).await?;
-    Ok(())
+    let bytes = serde_json::to_vec(s)?;
+    super::fs::write_atomic(path, &bytes).await
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn settings_default_and_persist() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("app/settings.json");
+    let mut settings = read_settings(&path).await.unwrap();
+    assert_eq!(settings.theme, "light");
+    assert_eq!(settings.font_size, 16);
+    settings.theme = "dark".into();
+    settings.font_size = 18;
+    settings.language = "en-US".into();
+    write_settings(&path, &settings).await.unwrap();
+    assert_eq!(read_settings(&path).await.unwrap(), settings);
 }
