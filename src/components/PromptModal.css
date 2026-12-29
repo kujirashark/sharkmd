@@ -2,7 +2,7 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 18px 22px 22px;
+  padding-top: 4px;
 }
 
 .prompt-modal-message {
@@ -28,7 +28,7 @@
 
 .prompt-modal-input:focus {
   border-color: var(--accent, #0969da);
-  box-shadow: 0 0 0 3px rgba(9, 105, 218, 0.18);
+  box-shadow: 0 0 0 3px var(--accent-glow);
 }
 
 .prompt-modal-input.has-error {
@@ -58,10 +58,7 @@
   display: flex;
   justify-content: flex-end;
   gap: 10px;
-  padding-top: 6px;
   margin-top: 4px;
-  border-top: 1px solid var(--border-soft, #eaeef2);
-  padding-top: 14px;
 }
 
 .prompt-modal-actions button {
@@ -84,24 +81,10 @@
 .prompt-modal-actions .prompt-modal-ok {
   background: var(--accent, #0969da);
   border-color: var(--accent, #0969da);
-  color: #ffffff;
+  color: var(--bg);
 }
 
 .prompt-modal-actions .prompt-modal-ok:hover {
   background: var(--accent-hover, #0860c8);
   border-color: var(--accent-hover, #0860c8);
-}
-
-@media (prefers-color-scheme: dark) {
-  .prompt-modal-input {
-    background: var(--input-bg, #0d1117);
-    border-color: var(--border, #30363d);
-  }
-  .prompt-modal-actions button {
-    background: var(--panel-bg, #161b22);
-    border-color: var(--border, #30363d);
-  }
-  .prompt-modal-actions button:hover {
-    background: var(--bg-hover, #21262d);
-  }
 }

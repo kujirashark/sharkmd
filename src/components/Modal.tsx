@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
+import './Modal.css';
 
 export interface ModalProps {
   open: boolean;
@@ -23,7 +24,7 @@ export function Modal({ open, onClose, title, children }: ModalProps) {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !e.isComposing) onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

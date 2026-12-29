@@ -1,6 +1,8 @@
 import { useEffect, useState, useCallback } from 'react';
+import { ChevronRight, FilePlus2, FileText, Folder, FolderOpen, RefreshCw } from 'lucide-react';
 import { tauri, type DirEntry } from '../tauri/client';
 import { useT } from '../i18n/use-translation';
+import { NewFileDialog } from '../components/NewFileDialog';
 
 export interface FileTreeProps {
   /** The root working directory (immutable, set from settings/dialog). */
@@ -8,52 +10,37 @@ export interface FileTreeProps {
   onOpen: (path: string) => void;
   /** Create a new .md file at the root. Receives the absolute path. */
   onCreate?: (path: string) => void;
+  onChooseDir?: () => void;
+  activePath?: string | null;
 }
 
 /**
  * Recursive tree view of .md files. Directories can be expanded/collapsed.
  * Each directory is lazy-loaded: contents are fetched only when first expanded.
  */
-export function FileTree({ rootPath, onOpen, onCreate }: FileTreeProps) {
+export function FileTree({ rootPath, onOpen, onCreate, onChooseDir, activePath }: FileTreeProps) {
   const t = useT();
   const [refreshKey, setRefreshKey] = useState(0);
   const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
 
-  const handleNew = () => {
-    if (!onCreate) return;
-    const name = window.prompt(t('dialog.newFileInTree'), 'untitled');
-    if (!name) return;
-    const safe = name.replace(/[\\/:*?"<>|]/g, '_').trim();
-    if (!safe) return;
-    const filename = safe.endsWith('.md') ? safe : safe + '.md';
-    const sep = rootPath.includes('\\') ? '\\' : '/';
-    const full = rootPath.replace(/[\\/]+$/, '') + sep + filename;
-    onCreate(full);
-  };
+  const [creating, setCreating] = useState(false);
 
   return (
     <>
       <div className="sidebar-header">
-        <span style={{ flex: 1 }}>{t('fileTree.header')}</span>
+        <span>{t('fileTree.header')}</span>
+        {onChooseDir && <button className="icon-button" onClick={onChooseDir} title={t('welcome.folder')}><FolderOpen /></button>}
         {onCreate && (
-          <button
-            onClick={handleNew}
-            title={t('fileTree.newFileTitle')}
-            style={{ background: 'none', border: 'none', color: 'var(--accent)', cursor: 'pointer', padding: '0 4px', fontSize: 14 }}
-          >
-            {t('fileTree.newFile')}
+          <button className="icon-button" onClick={() => setCreating(true)} title={t('fileTree.newFileTitle')}>
+            <FilePlus2 />
           </button>
         )}
-        <button
-          onClick={refresh}
-          title={t('fileTree.refresh')}
-          style={{ background: 'none', border: 'none', color: 'var(--muted)', cursor: 'pointer', padding: '0 4px' }}
-        >
-          ↻
-        </button>
+        <button className="icon-button" onClick={refresh} title={t('fileTree.refresh')}><RefreshCw /></button>
       </div>
-      <ul className="file-tree" role="tree" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-        <TreeNode path={rootPath} name={rootPath.split(/[\\/]/).pop() || rootPath} depth={0} onOpen={onOpen} refreshKey={refreshKey} />
+      {onCreate && <NewFileDialog open={creating} directory={rootPath}
+        onClose={() => setCreating(false)} onCreate={onCreate} />}
+      <ul className="file-tree">
+        <TreeNode path={rootPath} name={rootPath.split(/[\\/]/).pop() || rootPath} depth={0} onOpen={onOpen} refreshKey={refreshKey} activePath={activePath} />
       </ul>
     </>
   );
@@ -65,9 +52,10 @@ interface TreeNodeProps {
   depth: number;
   onOpen: (path: string) => void;
   refreshKey: number;
+  activePath?: string | null;
 }
 
-function TreeNode({ path, name, depth, onOpen, refreshKey }: TreeNodeProps) {
+function TreeNode({ path, name, depth, onOpen, refreshKey, activePath }: TreeNodeProps) {
   const t = useT();
   const [entries, setEntries] = useState<DirEntry[] | null>(null);
   const [expanded, setExpanded] = useState(depth < 1); // root auto-expanded
@@ -99,36 +87,26 @@ function TreeNode({ path, name, depth, onOpen, refreshKey }: TreeNodeProps) {
 
   return (
     <>
-      <li
-        className="dir"
-        style={{ padding: '3px 0', paddingLeft, cursor: 'pointer', userSelect: 'none' }}
-        onClick={() => setExpanded(!expanded)}
-        title={path}
-      >
-        <span className="icon" style={{ display: 'inline-block', width: 14, color: 'var(--muted)' }}>
-          {expanded ? '▼' : '▶'}
-        </span>
-        <span style={{ color: 'var(--accent)' }}>📁 {name}</span>
+      <li>
+        <button className="dir" style={{ paddingLeft }} aria-expanded={expanded} onClick={() => setExpanded(!expanded)} title={path}>
+          <ChevronRight size={14} />{expanded ? <FolderOpen /> : <Folder />}<span>{name}</span>
+        </button>
       </li>
       {expanded && (
         <>
-          {error && <li style={{ paddingLeft: paddingLeft + 14, color: '#ef4444', fontSize: 12 }}>⚠ {error}</li>}
+          {error && <li className="error" role="alert">{error}</li>}
           {entries === null && !error && (
             <li style={{ paddingLeft: paddingLeft + 14, color: 'var(--muted)', fontSize: 12 }}>{t('fileTree.loading')}</li>
           )}
           {dirs.map((d) => (
-            <TreeNode key={d.path} path={d.path} name={d.name} depth={depth + 1} onOpen={onOpen} refreshKey={refreshKey} />
+            <TreeNode key={d.path} path={d.path} name={d.name} depth={depth + 1} onOpen={onOpen} refreshKey={refreshKey} activePath={activePath} />
           ))}
           {files.map((f) => (
-            <li
-              key={f.path}
-              className="file"
-              style={{ padding: '3px 0', paddingLeft: paddingLeft + 14, cursor: 'pointer', fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
-              onClick={() => onOpen(f.path)}
-              title={f.path}
-            >
-              <span style={{ marginRight: 6, opacity: 0.7 }}>📄</span>
-              {f.name}
+            <li key={f.path}>
+              <button className="file" style={{ paddingLeft: paddingLeft + 20 }} aria-current={activePath === f.path ? 'page' : undefined}
+                onClick={() => onOpen(f.path)} title={f.path}>
+                <FileText /><span>{f.name}</span>
+              </button>
             </li>
           ))}
           {entries !== null && !error && dirs.length === 0 && files.length === 0 && (

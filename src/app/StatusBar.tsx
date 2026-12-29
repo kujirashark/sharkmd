@@ -55,19 +55,20 @@ export function StatusBar({ editor }: StatusBarProps) {
   const kind = kindMap[stats.blockKind] ?? '';
 
   return (
-    <div className="statusbar">
+    <div className="statusbar" data-state={active.saveError ? 'error' : active.dirty ? 'dirty' : 'saved'}>
       <span className="status-left">
-        {active.dirty ? t('status.unsaved') : t('status.autoSaved')}
-        <span style={{ margin: '0 8px', color: 'var(--border)' }}>|</span>
-        <span style={{ color: 'var(--muted)' }}>{active.path}</span>
+        {active.saveError ? <span role="alert" style={{ color: 'var(--danger)' }}>
+          {t('message.saveFailure', { error: active.saveError })}
+        </span> : active.dirty ? t('status.unsaved') : t('status.autoSaved')}
+        <span className="status-path" title={active.path}>{active.path}</span>
       </span>
       <span className="status-center">
         {editor ? t('status.wordsChars', { words: stats.words, chars: stats.chars }) : '—'}
       </span>
       <span className="status-right">
         {editor ? t('status.pos', { kind, ln: stats.ln, col: stats.col }) : ''}
-        <span style={{ margin: '0 8px', color: 'var(--border)' }}>|</span>
-        <span style={{ color: 'var(--muted)' }}>UTF-8</span>
+        <span>{active.format?.crlf ? 'CRLF' : 'LF'}</span>
+        <span>{active.format?.encoding ?? 'UTF-8'}</span>
       </span>
     </div>
   );

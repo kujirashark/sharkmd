@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, fireEvent, act } from '@testing-library/react';
-import { StrictMode } from 'react';
+import { StrictMode, useState } from 'react';
 import { MenuBar } from './MenuBar';
+import { DocumentDialogs, type DocumentAction } from './DocumentDialogs';
 
 // Mock the Tauri client so saveFile resolves without touching IPC.
 vi.mock('../tauri/client', () => ({
@@ -14,6 +15,9 @@ const baseProps = (overrides: Partial<Parameters<typeof MenuBar>[0]> = {}) => ({
   editor: null,
   onChooseDir: vi.fn(),
   onOpenFile: vi.fn(),
+  onSave: vi.fn(),
+  onCloseTab: vi.fn(),
+  onAction: vi.fn(),
   activeId: null,
   showSidebar: true,
   showOutline: true,
@@ -25,6 +29,14 @@ const baseProps = (overrides: Partial<Parameters<typeof MenuBar>[0]> = {}) => ({
   onCheckUpdate: vi.fn(),
   ...overrides,
 });
+
+function FileMenu({ onCreate = vi.fn() }: { onCreate?: (path: string) => void }) {
+  const [action, setAction] = useState<DocumentAction | null>(null);
+  return <>
+    <MenuBar {...baseProps({ onAction: setAction })} />
+    {action && <DocumentDialogs action={action} directory="/workspace" editor={null} onClose={() => setAction(null)} onCreate={onCreate} />}
+  </>;
+}
 
 /** Find a menu trigger button by its menu id (data attribute would be
  *  ideal, but MenuBar uses button text — instead we read the i18n key
@@ -40,7 +52,7 @@ describe('<MenuBar> File → New', () => {
   it('opens PromptModal even when editor is null (no open tab)', () => {
     const { container } = render(
       <StrictMode>
-        <MenuBar {...baseProps({ editor: null })} />
+        <FileMenu />
       </StrictMode>,
     );
 
@@ -60,11 +72,11 @@ describe('<MenuBar> File → New', () => {
     expect(input!.value).toBe('untitled.md');
   });
 
-  it('clicking OK calls onOpenFile (the create-file callback chain)', async () => {
-    const onOpenFile = vi.fn();
+  it('没有活动标签时在已选工作目录新建文件', async () => {
+    const onCreate = vi.fn();
     const { container } = render(
       <StrictMode>
-        <MenuBar {...baseProps({ editor: null, onOpenFile })} />
+        <FileMenu onCreate={onCreate} />
       </StrictMode>,
     );
 
@@ -77,6 +89,6 @@ describe('<MenuBar> File → New', () => {
     await act(async () => {
       fireEvent.click(document.querySelector<HTMLButtonElement>('[data-testid="prompt-ok"]')!);
     });
-    expect(onOpenFile).toHaveBeenCalled();
+    expect(onCreate).toHaveBeenCalledWith('/workspace/new.md');
   });
 });

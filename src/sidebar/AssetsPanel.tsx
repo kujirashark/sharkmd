@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { FileImage } from 'lucide-react';
 import { tauri } from '../tauri/client';
 import { useT } from '../i18n/use-translation';
 
@@ -20,7 +21,7 @@ export function AssetsPanel({
   onOpen,
 }: {
   filePath: string | null;
-  onInsert: (markdown: string) => void;
+  onInsert: (src: string, alt: string) => void;
   onOpen?: (path: string) => void;
 }) {
   const t = useT();
@@ -87,19 +88,18 @@ export function AssetsPanel({
   return (
     <div className="assets-panel">
       {assets.map((a) => (
-        <div
+        <button
           key={a.path}
           className="asset-item"
           title={a.name}
           onClick={() => {
-            const rel = a.path.replace(/.*[\\/]assets[\\/]/, './assets/');
-            onInsert(`![${a.name}](${rel})`);
+              onInsert(`./assets/${a.name}`, a.name);
           }}
           onDoubleClick={() => onOpen?.(a.path)}
         >
-          <div className="asset-thumb">🖼</div>
-          <div className="asset-name">{a.name}</div>
-        </div>
+          <FileImage className="asset-thumb" />
+          <span className="asset-name">{a.name}</span>
+        </button>
       ))}
     </div>
   );

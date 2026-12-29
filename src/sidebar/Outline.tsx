@@ -1,6 +1,6 @@
 import { useT } from '../i18n/use-translation';
 
-export interface Heading { level: 1 | 2 | 3 | 4; text: string; pos?: number }
+export interface Heading { level: 1 | 2 | 3 | 4 | 5 | 6; text: string; pos?: number }
 
 export interface OutlineProps {
   headings: Heading[];

@@ -94,6 +94,7 @@ export function PromptModal({
         <input
           ref={inputRef}
           type="text"
+          aria-label={title}
           className={`prompt-modal-input${error ? ' has-error' : ''}`}
           placeholder={placeholder}
           value={value}
@@ -103,7 +104,7 @@ export function PromptModal({
           }}
           onKeyDown={(e) => {
             // Esc is handled by Modal's window listener — don't double-fire.
-            if (e.key === 'Enter') {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
               e.preventDefault();
               submit();
             }

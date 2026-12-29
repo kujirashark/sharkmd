@@ -1,153 +1,88 @@
-/* ==========================================================================
- * sharkmd "Paper & Ink" design tokens（纸感精致）
- * Light-first, warm paper surfaces + low-saturation indigo accent.
- * Dark theme is a warm graphite sibling (same hue family, softer indigo).
- * All legacy variable names (--bg/--fg/...) are kept as aliases.
- * ========================================================================== */
-
-/* --- Light theme: warm paper ------------------------------------------- */
-:root[data-theme='light'] {
-  /* Surfaces: 3-layer elevation (bg < panel < elevated) */
-  --surface-bg: #f7f7f5;
-  --surface-panel: #ffffff;
-  --surface-elevated: #ffffff;
-  --surface-inset: #f2f1ef;
-
-  /* Text: near-black print contrast */
-  --text-primary: #1f2328;
-  --text-secondary: #6b7280;
-  --text-faint: #9ca3af;
-
-  /* Accent: deep indigo, low saturation */
-  --accent-strong: #4f46e5;
-  --accent-hover: #4338ca;
-  --accent-soft: #eef0fd;
-  --accent-glow: rgba(79, 70, 229, 0.12);
-
-  /* Secondary: teal reserved for status dots / dirty marks only */
-  --cyan: #0d9488;
-  --cyan-soft: #e6f4f2;
-
-  /* Semantic (WCAG AA on light surfaces) */
-  --success: #1a7f37;
-  --warning: #9a6700;
-  --danger: #cf222e;
-
-  /* Lines: warm gray hairlines */
-  --line: #e7e5e4;
-  --line-soft: #eeedeb;
-  --surface-hover: #f0efec;
-  --shadow-menu: 0 8px 28px rgba(31, 35, 40, 0.1);
-  --shadow-dialog: 0 16px 48px rgba(31, 35, 40, 0.16);
-
-  /* Motion */
-  --dur-fast: 120ms;
-  --dur-med: 200ms;
-  --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
-
-  /* Radii: slightly softer */
-  --radius-ctl: 6px;
+/* 应用与弹窗使用相同的主题变量，默认值也供自定义主题继承。 */
+:root {
+  color-scheme: light;
+  --surface-bg: #f6f8fb;
+  --surface-panel: #fff;
+  --surface-elevated: #fff;
+  --surface-inset: #f4f6fa;
+  --surface-hover: #eaf0f7;
+  --text-primary: #1b293e;
+  --text-secondary: #566780;
+  --text-faint: #758399;
+  --line: #dfe6ef;
+  --line-soft: #eaf0f6;
+  --accent-strong: #2867d9;
+  --accent-hover: #1953bf;
+  --accent-soft: #e4eeff;
+  --accent-glow: #2867d91a;
+  --fin: #286ae2;
+  --fin-light: #4cb5f8;
+  --teal: #078979;
+  --amber: #d08820;
+  --success: #15916d;
+  --danger: #c43242;
+  --shadow-menu: 0 8px 26px #122f531a, 0 2px 6px #122f5309;
+  --shadow-dialog: 0 20px 65px #132e5033;
+  --font-ui: 'Inter', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
+  --font-mono: 'Cascadia Code', 'SFMono-Regular', Consolas, monospace;
+  --radius-ctl: 7px;
   --radius-input: 10px;
   --radius-float: 14px;
-
-  /* Fonts */
-  --font-ui: 'Inter', system-ui, -apple-system, 'Segoe UI', 'PingFang SC',
-    'Microsoft YaHei', sans-serif;
-  --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, 'SFMono-Regular',
-    Menlo, monospace;
-
-  /* --- Legacy aliases (old names keep working) --- */
   --bg: var(--surface-panel);
   --fg: var(--text-primary);
+  --text: var(--text-primary);
   --muted: var(--text-secondary);
   --accent: var(--accent-strong);
   --code-bg: var(--surface-inset);
   --border: var(--line);
+  --border-subtle: var(--line-soft);
+  --border-soft: var(--line-soft);
   --panel-bg: var(--surface-elevated);
+  --bg-alt: var(--surface-inset);
+  --bg-input: var(--surface-panel);
+  --input-bg: var(--surface-panel);
+  --hover: var(--surface-hover);
+  --bg-hover: var(--surface-hover);
+  --error: var(--danger);
   --mono: var(--font-mono);
+  background: var(--bg);
+  color: var(--fg);
+  font: 14px/1.5 var(--font-ui);
 }
-
-/* --- Dark theme: warm graphite ------------------------------------------ */
 :root[data-theme='dark'] {
-  --surface-bg: #17181c;
-  --surface-panel: #1d1f24;
-  --surface-elevated: #26282f;
-  --surface-inset: #131418;
-
-  --text-primary: #e8e9ec;
-  --text-secondary: #a2a5ae;
-  --text-faint: #6e7178;
-
-  --accent-strong: #818cf8;
-  --accent-hover: #93a0f9;
-  --accent-soft: #26283c;
-  --accent-glow: rgba(129, 140, 248, 0.16);
-
-  --cyan: #34b3a5;
-  --cyan-soft: #16302e;
-
-  --success: #3fb950;
-  --warning: #d29922;
-  --danger: #f85149;
-
-  --line: #2e3037;
-  --line-soft: #24262c;
-  --surface-hover: #2a2d34;
-  --shadow-menu: 0 8px 28px rgba(0, 0, 0, 0.5);
-  --shadow-dialog: 0 16px 48px rgba(0, 0, 0, 0.6);
-
-  /* Legacy aliases */
-  --bg: var(--surface-panel);
-  --fg: var(--text-primary);
-  --muted: var(--text-secondary);
-  --accent: var(--accent-strong);
-  --code-bg: var(--surface-inset);
-  --border: var(--line);
+  color-scheme: dark;
+  --surface-bg: #141b26;
+  --surface-panel: #192230;
+  --surface-elevated: #222e40;
+  --surface-inset: #111a27;
+  --surface-hover: #27364b;
+  --text-primary: #e4ebf6;
+  --text-secondary: #adbbd0;
+  --text-faint: #92a2ba;
+  --line: #334157;
+  --line-soft: #2a374b;
+  --accent-strong: #85b6ff;
+  --accent-hover: #a0c8ff;
+  --accent-soft: #233b60;
+  --accent-glow: #71a9ff24;
+  --fin: #78adff;
+  --fin-light: #73d5ff;
+  --teal: #58d6c2;
+  --amber: #ffbe61;
+  --success: #43cb9c;
+  --danger: #ff858e;
+  --shadow-menu: 0 8px 24px #0005;
+  --shadow-dialog: 0 20px 60px #0008;
 }
-
-/* --- Global defaults ---------------------------------------------------- */
-:root {
-  background: var(--surface-bg);
-  color: var(--text-primary);
-  font-family: var(--font-ui);
-  font-size: 14px;
-  height: 100vh;
-  /* Smooth cross-fade when switching themes */
-  transition: background-color var(--dur-med) var(--ease),
-    color var(--dur-med) var(--ease);
-}
-
-body {
-  margin: 0;
-  height: 100vh;
-  overflow: hidden;
-  font-family: var(--font-ui);
-}
-
-/* Data / coordinate / shortcut values use the mono font */
-.menu-shortcut,
-.findbar-count,
-.breadcrumb,
-.statusbar,
-.code-block code,
-.mermaid-error,
-.mermaid-loading {
-  font-family: var(--font-mono);
-  font-variant-ligatures: none;
-}
-
-/* Universal focus ring */
-:focus-visible {
-  outline: 2px solid var(--accent-strong);
-  outline-offset: 1px;
-}
-
-::selection {
-  background: var(--accent-glow);
-}
-
-/* Thin scrollbars everywhere, themed */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--line) transparent;
+body { margin: 0; overflow: hidden; }
+button, input, textarea { color: inherit; font: inherit; }
+button { cursor: pointer; background: transparent; border: 0; padding: 0; }
+button:disabled { cursor: default; color: var(--text-faint); }
+button, [role='tab'] { transition: color .14s, background-color .14s; }
+.lucide { flex-shrink: 0; stroke-width: 1.8; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+::selection { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+* { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }

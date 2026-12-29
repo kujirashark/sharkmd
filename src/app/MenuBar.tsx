@@ -1,21 +1,25 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Keyboard, Moon, PanelLeft, Sun } from 'lucide-react';
 import type { Editor } from '@tiptap/core';
 import { save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { useTranslation } from 'react-i18next';
-import { tauri } from '../tauri/client';
-import { open as openDialog } from '@tauri-apps/plugin-dialog';
-import { serializeMarkdown } from '../editor/bridge';
+import { tauri, updateSettings } from '../tauri/client';
+import { Modal } from '../components/Modal';
+import type { DocumentAction } from './DocumentDialogs';
+import { Brand } from './Welcome';
 import { useThemeStore } from '../theme/store';
 import { useTabsStore } from '../tabs/store';
 import { exportToHTML, exportToPDF } from '../export/export-html';
 import { exportToDocx, blobToUint8Array } from '../export/export-docx';
 import i18n from '../i18n';
-import { PromptModal } from '../components/PromptModal';
 
 export interface MenuBarProps {
   editor: Editor | null;
   onChooseDir: () => void;
-  onOpenFile: (path: string) => void;
+  onOpenFile: () => void;
+  onAction: (action: DocumentAction) => void;
+  onSave: () => void;
+  onCloseTab: (id: string) => void;
   activeId: string | null;
   // Show/hide side panels
   showSidebar: boolean;
@@ -49,40 +53,43 @@ interface MenuDef {
 }
 
 export function MenuBar({
-  editor, onChooseDir, onOpenFile, activeId,
+  editor, onChooseDir, onOpenFile, activeId, onAction, onSave, onCloseTab,
   showSidebar, showOutline, onToggleSidebar, onToggleOutline, onOpenFind,
   spellcheckEnabled, onToggleSpell, onCheckUpdate,
 }: MenuBarProps) {
   const { t } = useTranslation();
   const [openMenu, setOpenMenu] = useState<string | null>(null);
-  // Inline React modal state — `window.prompt` is unreliable in Tauri
-  // WebView2 (silently swallowed on some platform builds), so we
-  // replace every prompt-style flow with a real Modal+input pair.
-  const [pendingNewFileName, setPendingNewFileName] = useState<string | null>(null);
-  const [pendingLinkUrl, setPendingLinkUrl] = useState(false);
-  const [pendingImageUrl, setPendingImageUrl] = useState(false);
+  const [help, setHelp] = useState<'shortcuts' | 'about' | null>(null);
   const setTheme = useThemeStore((s) => s.setTheme);
   const themeName = useThemeStore((s) => s.theme);
-  const closeTab = useTabsStore((s) => s.closeTab);
-  const tabs = useTabsStore((s) => s.tabs);
+  const title = useTabsStore((s) => s.tabs.find((tab) => tab.id === activeId)?.title);
+  const baseName = title?.replace(/\.(?:md|markdown|mdown|mkd|mdx)$/i, '') || 'untitled';
+  const nextTheme = themeName === 'dark' ? 'light' : 'dark';
+  const ThemeIcon = nextTheme === 'dark' ? Moon : Sun;
 
-  // Submit handler for the "New File" modal. Resolves the target path
-  // (current tab's directory, or filename-only if no rootPath), writes
-  // an empty file via Rust, then opens it as a tab.
-  const createNewFile = (name: string) => {
-    setPendingNewFileName(null);
-    const safe = name.replace(/[\\/:*?"<>|]/g, '_').trim();
-    if (!safe) return;
-    const filename = safe.endsWith('.md') ? safe : safe + '.md';
-    const current = tabs.find((t) => t.id === activeId);
-    const baseDir = current ? current.path.replace(/[\\/][^\\/]+$/, '') : '';
-    const full = baseDir ? baseDir + '\\' + filename : filename;
-    tauri.saveFile(full, '').then(() => {
-      onOpenFile(full);
-    }).catch((e) => {
-      window.alert(t('message.cannotCreate', { error: String(e) }));
-    });
-  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenMenu(null);
+      if (e.defaultPrevented || e.isComposing || e.altKey || !(e.ctrlKey || e.metaKey)) return;
+      const key = e.key.toLowerCase();
+      if (e.shiftKey && key !== 'o') return;
+      if (!['n', 'o', 's', 'w', 'f', 'k', '0', '1', '2', '3'].includes(key)) return;
+      if (['k', '0', '1', '2', '3'].includes(key) && !editor?.isFocused) return;
+      e.preventDefault();
+      if (e.repeat || document.querySelector('[role="dialog"]')) return;
+      setOpenMenu(null);
+      if (key === 'n') onAction('new');
+      if (key === 'o') e.shiftKey ? onChooseDir() : onOpenFile();
+      if (key === 'k') onAction('link');
+      if (key === '0') editor?.commands.setParagraph();
+      if (key === '1' || key === '2' || key === '3') editor?.commands.toggleHeading({ level: Number(key) as 1 | 2 | 3 });
+      if (key === 's') onSave();
+      if (key === 'w' && activeId) onCloseTab(activeId);
+      if (key === 'f') onOpenFind();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [activeId, editor, onAction, onChooseDir, onCloseTab, onOpenFile, onOpenFind, onSave]);
 
   const run = (fn?: () => void) => {
     setOpenMenu(null);
@@ -97,12 +104,12 @@ export function MenuBar({
     } catch {
       // ignore — i18next itself never rejects
     }
-    try {
-      const s = await tauri.getSettings();
-      await tauri.setSettings({ ...s, language: lng });
-    } catch {
-      // ignore
-    }
+    await updateSettings({ language: lng });
+  };
+
+  const switchTheme = (theme: 'light' | 'dark') => {
+    setTheme(theme);
+    void updateSettings({ theme });
   };
 
   const menus: MenuDef[] = [
@@ -110,39 +117,14 @@ export function MenuBar({
       id: 'file',
       label: t('menu.file.label'),
       items: [
-        { id: 'file-new', label: t('menu.file.new'), shortcut: 'Ctrl+N', run: () => {
-          // Don't gate on `editor` — when no tab is open <Editor> is
-          // unmounted and `editor` is null, so an early-return here
-          // silently swallows the click. Creating a file doesn't need
-          // an editor instance; createNewFile writes the empty file
-          // via Rust and opens it as a new tab.
-          setPendingNewFileName('untitled.md');
-        } },
-        { id: 'file-choose-dir', label: t('menu.file.chooseDir'), run: onChooseDir },
-        { id: 'file-open', label: t('menu.file.openFile'), shortcut: 'Ctrl+O', run: async () => {
-          const selected = await openDialog({
-            multiple: false,
-            title: t('dialog.openMarkdown'),
-            filters: [{ name: 'Markdown', extensions: ['md', 'markdown'] }],
-          });
-          if (typeof selected === 'string' && selected) onOpenFile(selected);
-        } },
+        { id: 'file-new', label: t('menu.file.new'), shortcut: 'Ctrl+N', run: () => onAction('new') },
+        { id: 'file-choose-dir', label: t('menu.file.chooseDir'), shortcut: 'Ctrl+Shift+O', run: onChooseDir },
+        { id: 'file-open', label: t('menu.file.openFile'), shortcut: 'Ctrl+O', run: onOpenFile },
         { id: 'file-sep-1', separator: true, label: '' },
-        { id: 'file-save', label: t('menu.file.save'), shortcut: 'Ctrl+S', disabled: !editor, run: () => {
-          if (!editor || !activeId) return;
-          const current = tabs.find((t) => t.id === activeId);
-          if (!current) return;
-          const md = serializeMarkdown(editor.getJSON());
-          tauri.saveFile(current.path, md).then((res) => {
-            useTabsStore.getState().setMtime(current.id, res.mtimeMs);
-            useTabsStore.getState().updateContent(current.id, current.content, false);
-          }).catch((e) => window.alert(t('message.saveFailure', { error: String(e) })));
-        } },
+        { id: 'file-save', label: t('menu.file.save'), shortcut: 'Ctrl+S', disabled: !activeId, run: onSave },
         { id: 'file-sep-2', separator: true, label: '' },
         { id: 'file-export-html', label: t('menu.file.exportHtml'), disabled: !editor, run: async () => {
           if (!editor) return;
-          const current = tabs.find((t) => t.id === activeId);
-          const baseName = current ? current.title.replace(/\.md$/i, '') : 'untitled';
           const theme = useThemeStore.getState().theme === 'dark' ? 'github-dark' : 'github-light';
           try {
             const html = await exportToHTML(editor.getJSON(), { title: baseName, theme });
@@ -161,17 +143,16 @@ export function MenuBar({
         } },
         { id: 'file-export-pdf', label: t('menu.file.exportPdf'), disabled: !editor, run: async () => {
           if (!editor) return;
-          const current = tabs.find((t) => t.id === activeId);
-          const baseName = current ? current.title.replace(/\.md$/i, '') : 'untitled';
           const theme = useThemeStore.getState().theme === 'dark' ? 'github-dark' : 'github-light';
-          const dest = await saveDialog({
-            title: t('dialog.exportPdf'),
-            defaultPath: baseName + '.pdf',
-            filters: [{ name: 'PDF', extensions: ['pdf'] }],
-          });
-          if (typeof dest !== 'string' || !dest) return;
           try {
-            await exportToPDF(editor.getJSON(), { title: baseName, theme }, dest);
+            const doc = editor.getJSON();
+            const dest = await saveDialog({
+              title: t('dialog.exportPdf'),
+              defaultPath: baseName + '.pdf',
+              filters: [{ name: 'PDF', extensions: ['pdf'] }],
+            });
+            if (!dest) return;
+            await exportToPDF(doc, { title: baseName, theme }, dest);
             window.alert(t('message.exportedTo', { dest }));
           } catch (e) {
             window.alert(t('message.exportPdfFailure', { error: String(e) }));
@@ -179,8 +160,6 @@ export function MenuBar({
         } },
         { id: 'file-export-docx', label: t('menu.file.exportDocx'), disabled: !editor, run: async () => {
           if (!editor) return;
-          const current = tabs.find((t) => t.id === activeId);
-          const baseName = current ? current.title.replace(/\.md$/i, '') : 'untitled';
           const theme = useThemeStore.getState().theme === 'dark' ? 'github-dark' : 'github-light';
           try {
             const blob = await exportToDocx(editor.getJSON(), { title: baseName, theme });
@@ -198,7 +177,7 @@ export function MenuBar({
             window.alert(t('message.exportDocxFailure', { error: String(e) }));
           }
         } },
-        { id: 'file-close-tab', label: t('menu.file.closeTab'), shortcut: 'Ctrl+W', disabled: !activeId, run: () => { if (activeId) closeTab(activeId); } },
+        { id: 'file-close-tab', label: t('menu.file.closeTab'), shortcut: 'Ctrl+W', disabled: !activeId, run: () => { if (activeId) onCloseTab(activeId); } },
       ],
     },
     {
@@ -238,11 +217,11 @@ export function MenuBar({
         { id: 'format-sep-1', separator: true, label: '' },
         { id: 'format-link', label: t('menu.format.link'), shortcut: 'Ctrl+K', disabled: !editor, run: () => {
           if (!editor) return;
-          setPendingLinkUrl(true);
+          onAction('link');
         } },
         { id: 'format-image', label: t('menu.format.image'), disabled: !editor, run: () => {
           if (!editor) return;
-          setPendingImageUrl(true);
+          onAction('image');
         } },
         { id: 'format-table', label: t('menu.format.table'), disabled: !editor, run: () => {
           if (!editor) return;
@@ -266,8 +245,8 @@ export function MenuBar({
       id: 'theme',
       label: t('menu.theme.label'),
       items: [
-        { id: 'theme-light', label: (themeName === 'light' ? '✓ ' : '') + t('menu.theme.light'), run: () => setTheme('light') },
-        { id: 'theme-dark', label: (themeName === 'dark' ? '✓ ' : '') + t('menu.theme.dark'), run: () => setTheme('dark') },
+        { id: 'theme-light', label: (themeName === 'light' ? '✓ ' : '') + t('menu.theme.light'), run: () => switchTheme('light') },
+        { id: 'theme-dark', label: (themeName === 'dark' ? '✓ ' : '') + t('menu.theme.dark'), run: () => switchTheme('dark') },
       ],
     },
     {
@@ -284,19 +263,21 @@ export function MenuBar({
       items: [
         { id: 'help-check-update', label: t('menu.help.checkUpdate'), run: () => onCheckUpdate() },
         { id: 'help-sep', separator: true, label: '' },
-        { id: 'help-about', label: t('menu.help.about'), run: () => window.alert(t('menu.aboutBody')) },
-        { id: 'help-shortcuts', label: t('menu.help.shortcuts'), run: () => window.alert(t('menu.shortcutsBody')) },
+        { id: 'help-about', label: t('menu.help.about'), run: () => setHelp('about') },
+        { id: 'help-shortcuts', label: t('menu.help.shortcuts'), run: () => setHelp('shortcuts') },
       ],
     },
   ];
 
   return (
     <div className="menubar" role="menubar">
+      <Brand />
       {menus.map((m) => (
         <div key={m.id} className="menu-item-wrap"
-             onMouseLeave={() => { /* keep open until click outside */ }}>
+             onMouseEnter={() => { if (openMenu) setOpenMenu(m.id); }}>
           <button
             className={`menu-trigger ${openMenu === m.id ? 'active' : ''}`}
+            aria-expanded={openMenu === m.id} aria-haspopup="menu"
             onClick={() => setOpenMenu(openMenu === m.id ? null : m.id)}
           >
             {m.label}
@@ -320,58 +301,33 @@ export function MenuBar({
           )}
         </div>
       ))}
+      <div className="header-actions">
+        <button className="icon-button" title={t('menu.view.sidebar')} aria-pressed={showSidebar} onClick={onToggleSidebar}>
+          <PanelLeft />
+        </button>
+        <button className="icon-button" title={t('menu.help.shortcuts')} onClick={() => setHelp('shortcuts')}>
+          <Keyboard />
+        </button>
+        <button className="icon-button" title={t(`theme.${nextTheme}`)} onClick={() => switchTheme(nextTheme)}>
+          <ThemeIcon />
+        </button>
+      </div>
       {openMenu && (
-        <div
-          style={{ position: 'fixed', inset: 0, zIndex: 99 }}
-          onClick={() => setOpenMenu(null)}
-        />
+        <div className="menu-scrim" onClick={() => setOpenMenu(null)} />
       )}
-
-      {/* Inline modal replacements for window.prompt / window.confirm. */}
-      <PromptModal
-        open={pendingNewFileName !== null}
-        title={t('dialog.newFile')}
-        defaultValue={pendingNewFileName ?? 'untitled.md'}
-        placeholder="untitled.md"
-        okLabel={t('dialog.create')}
-        cancelLabel={t('dialog.cancel')}
-        emptyError={t('validation.empty')}
-        validate={(v) =>
-          /[\\/:*?"<>|]/.test(v) ? t('dialog.filenameInvalid') : null
-        }
-        onConfirm={createNewFile}
-        onCancel={() => setPendingNewFileName(null)}
-      />
-      <PromptModal
-        open={pendingLinkUrl}
-        title={t('dialog.linkUrl')}
-        message={t('dialog.linkUrlHint')}
-        defaultValue="https://"
-        placeholder="https://example.com"
-        okLabel={t('dialog.insert')}
-        cancelLabel={t('dialog.cancel')}
-        emptyError={t('validation.empty')}
-        onConfirm={(href) => {
-          setPendingLinkUrl(false);
-          editor?.chain().focus().toggleLink({ href }).run();
-        }}
-        onCancel={() => setPendingLinkUrl(false)}
-      />
-      <PromptModal
-        open={pendingImageUrl}
-        title={t('dialog.imageUrl')}
-        message={t('dialog.imageUrlHint')}
-        defaultValue="https://"
-        placeholder="https://example.com/image.png"
-        okLabel={t('dialog.insert')}
-        cancelLabel={t('dialog.cancel')}
-        emptyError={t('validation.empty')}
-        onConfirm={(url) => {
-          setPendingImageUrl(false);
-          editor?.chain().focus().setImage({ src: url, alt: '' }).run();
-        }}
-        onCancel={() => setPendingImageUrl(false)}
-      />
+      {help && <Modal open title={t(`menu.help.${help}`)} onClose={() => setHelp(null)}>
+        {help === 'about' ? <div className="about">
+          <Brand />
+          <p>{t('welcome.subtitle')}</p>
+          <small>v{typeof __APP_VERSION__ === 'undefined' ? 'dev' : __APP_VERSION__} · Tauri 2 · MIT License</small>
+        </div> : <div className="shortcuts">
+          {t('menu.shortcutsBody').split('\n').map((row) => {
+            const [keys, label] = row.split(' = ');
+            return <div key={keys}><span>{label}</span><kbd>{keys.trim()}</kbd></div>;
+          })}
+          <button className="text-button" onClick={() => setHelp(null)}>{t('find.close')}</button>
+        </div>}
+      </Modal>}
     </div>
   );
 }
