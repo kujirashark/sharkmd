@@ -5,6 +5,12 @@ import fs from 'node:fs';
 
 const DEMO_FILE = process.env.SHARKMD_DEMO_FILE || '';
 
+// 构建期注入应用版本（来源 package.json，与 tauri.conf.json 同源），
+// 供「帮助 → 关于 sharkmd」显示与追溯。
+const APP_VERSION = JSON.parse(
+  fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf-8'),
+).version as string;
+
 /**
  * open-core 单接缝（评审 EN-01 / docs/open-core-isolation.md）：
  * 开源构建固定解析到 src/pro/bridge.ts（no-op）；只有私有 Pro runner 才允许通过
@@ -51,6 +57,9 @@ const openCoreManifest: Plugin = {
 };
 
 export default defineConfig({
+  define: {
+    __APP_VERSION__: JSON.stringify(APP_VERSION),
+  },
   plugins: [
     react(),
     openCoreManifest,
