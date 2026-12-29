@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useT } from '../i18n/use-translation';
-import { tauri, type SearchMatch } from '../tauri/client';
+import { tauri, errorMessage, type SearchMatch } from '../tauri/client';
 import './SearchPanel.css';
 
 export interface SearchPanelHandle {
@@ -32,7 +32,6 @@ export const SearchPanel = forwardRef<SearchPanelHandle, Props>(({ rootPath, onO
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const debounceRef = useRef<number | null>(null);
 
   useImperativeHandle(ref, () => ({
     focus: () => inputRef.current?.focus(),
@@ -40,17 +39,16 @@ export const SearchPanel = forwardRef<SearchPanelHandle, Props>(({ rootPath, onO
 
   // Debounced search. Cancels any in-flight timer when query/flags/root change.
   useEffect(() => {
-    if (debounceRef.current) window.clearTimeout(debounceRef.current);
+    let cancelled = false;
     const trimmed = query.trim();
+    setResults([]);
+    setError(null);
     if (!trimmed) {
-      setResults([]);
-      setError(null);
       setLoading(false);
       return;
     }
-    debounceRef.current = window.setTimeout(async () => {
-      setLoading(true);
-      setError(null);
+    setLoading(true);
+    const timer = window.setTimeout(async () => {
       try {
         const matches = await tauri.searchInFiles({
           root: rootPath,
@@ -58,16 +56,16 @@ export const SearchPanel = forwardRef<SearchPanelHandle, Props>(({ rootPath, onO
           useRegex,
           caseSensitive,
         });
-        setResults(matches);
+        if (!cancelled) setResults(matches);
       } catch (e: unknown) {
-        setError(e instanceof Error ? e.message : String(e));
-        setResults([]);
+        if (!cancelled) setError(errorMessage(e));
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }, 300);
     return () => {
-      if (debounceRef.current) window.clearTimeout(debounceRef.current);
+      cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [query, useRegex, caseSensitive, rootPath]);
 
@@ -92,6 +90,11 @@ export const SearchPanel = forwardRef<SearchPanelHandle, Props>(({ rootPath, onO
           placeholder={t('search.placeholder')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (!e.altKey || e.nativeEvent.isComposing) return;
+            if (e.key.toLowerCase() === 'r') setUseRegex((v) => !v);
+            if (e.key.toLowerCase() === 'c') setCaseSensitive((v) => !v);
+          }}
           data-testid="search-input"
         />
         <button
@@ -139,7 +142,7 @@ export const SearchPanel = forwardRef<SearchPanelHandle, Props>(({ rootPath, onO
                 >
                   <span className="search-result-line">{m.line}</span>
                   <span className="search-result-text">
-                    {highlightMatch(m.lineText, m.col - 1, m.matchText.length)}
+                    {highlightMatch(m.lineText, m.col - 1, Array.from(m.matchText).length)}
                   </span>
                 </button>
               ))}

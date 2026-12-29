@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Editor } from '@tiptap/core';
+import type { Node } from '@tiptap/pm/model';
 import { useT } from '../i18n/use-translation';
 
 export interface FindBarProps {
@@ -10,6 +11,42 @@ export interface FindBarProps {
 
 interface Match { from: number; to: number }
 
+function search(doc: Node | undefined, query: string, regex: boolean, caseSensitive: boolean) {
+  const matches: Match[] = [];
+  if (!doc || !query) return { matches, error: '' };
+  let re: RegExp;
+  try {
+    const pattern = regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    re = new RegExp(pattern, caseSensitive ? 'gu' : 'giu');
+  } catch (error) {
+    return { matches, error: (error as Error).message };
+  }
+  doc.descendants((node, pos) => {
+    if (!node.isTextblock) return true;
+    // 相邻文本可能因粗体、链接等标记而分段；遇到图片、公式等节点才断开。
+    let text = '';
+    let start = pos + 1;
+    const collect = () => {
+      if (!text) return;
+      for (const m of text.matchAll(re)) {
+        if (!m[0]) continue;
+        const from = start + m.index!;
+        matches.push({ from, to: from + m[0].length });
+      }
+      text = '';
+    };
+    node.forEach((child, offset) => {
+      if (child.isText) {
+        if (!text) start = pos + 1 + offset;
+        text += child.text;
+      } else collect();
+    });
+    collect();
+    return false;
+  });
+  return { matches, error: '' };
+}
+
 export function FindBar({ editor, open, onClose }: FindBarProps) {
   const t = useT();
   const [query, setQuery] = useState('');
@@ -17,126 +54,66 @@ export function FindBar({ editor, open, onClose }: FindBarProps) {
   const [showReplace, setShowReplace] = useState(false);
   const [useRegex, setUseRegex] = useState(false);
   const [caseSensitive, setCaseSensitive] = useState(false);
-  const [matches, setMatches] = useState<Match[]>([]);
-  const [activeIdx, setActiveIdx] = useState(0);
-  const [regexError, setRegexError] = useState<string>('');
+  const [index, setActiveIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const subscribe = useCallback((notify: () => void) => {
+    if (!editor || !open || !query) return () => {};
+    editor.on('transaction', notify);
+    return () => { editor.off('transaction', notify); };
+  }, [editor, open, query]);
+  const doc = useSyncExternalStore(subscribe, () => open && query ? editor?.state.doc : undefined);
+  const { matches, error: regexError } = useMemo(() => search(doc, query, useRegex, caseSensitive),
+    [doc, query, useRegex, caseSensitive]);
+  const activeIdx = Math.min(index, Math.max(0, matches.length - 1));
 
   // Focus input when opened
   useEffect(() => {
     if (open) {
-      setTimeout(() => inputRef.current?.focus(), 0);
+      inputRef.current?.focus();
     } else {
       setQuery('');
       setReplaceText('');
-      setMatches([]);
-      setRegexError('');
     }
   }, [open]);
 
-  // Search whenever query or flags change
-  useEffect(() => {
-    if (!editor || !open) return;
-    if (!query) {
-      setMatches([]);
-      setRegexError('');
-      return;
-    }
-    let matcher: (s: string) => RegExpMatchArray[] | null;
-    if (useRegex) {
-      try {
-        const flags = 'g' + (caseSensitive ? '' : 'i');
-        const re = new RegExp(query, flags);
-        matcher = (s: string) => {
-          const out: RegExpMatchArray[] = [];
-          let m: RegExpExecArray | null;
-          // Reset lastIndex for each text node
-          const local = new RegExp(re.source, re.flags);
-          while ((m = local.exec(s)) !== null) {
-            out.push(m as unknown as RegExpMatchArray);
-            if (m.index === local.lastIndex) local.lastIndex++; // avoid zero-width infinite loop
-          }
-          return out;
-        };
-        setRegexError('');
-      } catch (e) {
-        setRegexError(String((e as Error).message ?? e));
-        setMatches([]);
-        return;
-      }
-    } else {
-      const needle = caseSensitive ? query : query.toLowerCase();
-      matcher = (s: string) => {
-        const hay = caseSensitive ? s : s.toLowerCase();
-        const out: { index: number; 0: string }[] = [];
-        let idx = 0;
-        while ((idx = hay.indexOf(needle, idx)) !== -1) {
-          out.push({ index: idx, 0: needle });
-          idx += needle.length;
-        }
-        return out as unknown as RegExpMatchArray[];
-      };
-    }
-    const doc = editor.state.doc;
-    const found: Match[] = [];
-    doc.descendants((node, pos) => {
-      if (!node.isText || !node.text) return;
-      const matches2 = matcher(node.text);
-      if (!matches2) return;
-      for (const m of matches2) {
-        const idx = (m as unknown as { index: number }).index;
-        const len = (m as unknown as { 0: string })[0]?.length ?? query.length;
-        found.push({ from: pos + idx, to: pos + idx + len });
-      }
-    });
-    setMatches(found);
-    setActiveIdx(0);
-  }, [query, editor, open, useRegex, caseSensitive]);
+  useEffect(() => { setActiveIdx(0); }, [query, editor, useRegex, caseSensitive]);
 
   // Scroll active match into view
   useEffect(() => {
-    if (!editor || matches.length === 0) return;
+    if (!editor || editor.isDestroyed || editor.isFocused || doc !== editor.state.doc) return;
     const m = matches[activeIdx];
     if (!m) return;
     editor.commands.setTextSelection({ from: m.from, to: m.to });
-    const dom = editor.view.domAtPos(m.from).node as HTMLElement;
-    dom?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }, [activeIdx, matches, editor]);
-
-  // Esc to close
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-      else if (e.key === 'Enter' && e.shiftKey) {
-        setActiveIdx((i) => (i - 1 + matches.length) % Math.max(1, matches.length));
-      } else if (e.key === 'Enter') {
-        setActiveIdx((i) => (i + 1) % Math.max(1, matches.length));
-      }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [open, matches.length, onClose]);
+    const { node } = editor.view.domAtPos(m.from);
+    const element = node instanceof HTMLElement ? node : node.parentElement;
+    element?.scrollIntoView?.({ block: 'nearest' });
+  }, [activeIdx, matches, editor, doc]);
 
   if (!open) return null;
 
   const replace = () => {
-    if (!editor || matches.length === 0) return;
+    if (!editor || matches.length === 0 || editor.state.doc !== doc) return;
     const m = matches[activeIdx];
-    editor.chain().focus().insertContentAt({ from: m.from, to: m.to }, replaceText).run();
+    editor.view.dispatch(editor.state.tr.insertText(replaceText, m.from, m.to));
   };
 
   const replaceAll = () => {
-    if (!editor || matches.length === 0) return;
-    // Walk from end to start so positions don't shift
-    const sorted = [...matches].sort((a, b) => b.from - a.from);
+    if (!editor || matches.length === 0 || editor.state.doc !== doc) return;
     const tr = editor.state.tr;
-    for (const m of sorted) tr.insertText(replaceText, m.from, m.to);
+    for (let i = matches.length - 1; i >= 0; i--) tr.insertText(replaceText, matches[i].from, matches[i].to);
     editor.view.dispatch(tr);
   };
 
   return (
-    <div className="findbar">
+    <div className="findbar" onKeyDown={(e) => {
+      if (e.nativeEvent.isComposing) return;
+      if (e.key === 'Escape') onClose();
+      else if (e.key === 'Enter' && e.target instanceof HTMLInputElement) {
+        e.preventDefault();
+        if (matches.length) setActiveIdx((activeIdx + (e.shiftKey ? -1 : 1) + matches.length) % matches.length);
+      } else if (e.altKey && e.key.toLowerCase() === 'r') setUseRegex((v) => !v);
+      else if (e.altKey && e.key.toLowerCase() === 'c') setCaseSensitive((v) => !v);
+    }}>
       <div className="findbar-row">
         <input
           ref={inputRef}
@@ -149,7 +126,7 @@ export function FindBar({ editor, open, onClose }: FindBarProps) {
         />
         <span className="findbar-count">
           {regexError ? t('find.regexErrorPrefix') + regexError
-            : query ? (matches.length === 0 ? t('find.noMatch') : t('find.matchCount', { idx: activeIdx, total: matches.length }))
+            : query ? (matches.length === 0 ? t('find.noMatch') : t('find.matchCount', { idx: activeIdx + 1, total: matches.length }))
             : ''}
         </span>
         <button
@@ -164,8 +141,8 @@ export function FindBar({ editor, open, onClose }: FindBarProps) {
           className="findbar-toggle"
           data-active={caseSensitive}
         >Aa</button>
-        <button onClick={() => setActiveIdx((i) => (i - 1 + matches.length) % Math.max(1, matches.length))} disabled={!matches.length} title={t('find.prev')}>↑</button>
-        <button onClick={() => setActiveIdx((i) => (i + 1) % matches.length)} disabled={!matches.length} title={t('find.next')}>↓</button>
+        <button onClick={() => setActiveIdx((activeIdx - 1 + matches.length) % matches.length)} disabled={!matches.length} title={t('find.prev')}>↑</button>
+        <button onClick={() => setActiveIdx((activeIdx + 1) % matches.length)} disabled={!matches.length} title={t('find.next')}>↓</button>
         <button onClick={() => setShowReplace((v) => !v)} title={t('find.toggleReplace')}>{showReplace ? '⌃' : '⌄'}</button>
         <button onClick={onClose} title={t('find.close')} className="findbar-close">×</button>
       </div>

@@ -5,6 +5,7 @@ import i18n from '../i18n';
 
 // Mock tauri client — only searchInFiles is exercised here.
 vi.mock('../tauri/client', () => ({
+  errorMessage: (e: Error) => e.message,
   tauri: {
     searchInFiles: vi.fn(),
   },

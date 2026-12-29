@@ -1,8 +1,7 @@
 .search-panel {
   display: flex;
   flex-direction: column;
-  height: 100%;
-  padding: 8px;
+  padding: 0 12px 12px;
 }
 
 .search-row {
@@ -13,6 +12,7 @@
 
 .search-input {
   flex: 1;
+  min-width: 0;
   padding: 6px 10px;
   border: 1px solid var(--border);
   border-radius: 4px;
