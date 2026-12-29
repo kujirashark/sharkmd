@@ -1,64 +1,78 @@
-import { tauri } from '../tauri/client';
+import { tauri, errorMessage } from '../tauri/client';
 import { serializeMarkdown } from '../editor/bridge';
-import type { Tab } from '../tabs/store';
+import { useTabsStore, type Tab } from '../tabs/store';
 
 interface Opts {
-  getTab: () => Tab | undefined;
+  getTab?: (id: string) => Tab | undefined;
   debounceMs?: number;
-  onSave?: (path: string) => void;
 }
 
-export function createAutoSave({ getTab, debounceMs = 300, onSave }: Opts) {
-  let timer: number | null = null;
+export function createAutoSave({
+  getTab = (id) => useTabsStore.getState().tabs.find((t) => t.id === id),
+  debounceMs = 300,
+}: Opts = {}) {
+  const timers = new Map<string, number>();
+  const writes = new Map<string, { tab: Tab; done: Promise<void> }>();
   let stopped = false;
-  // Track which paths are currently being written by US. The OS notify
-  // watcher fires on every atomic-write (rename triggers Create) before
-  // our saveFile promise resolves, so the AppLayout `fs:external-change`
-  // listener can receive a self-induced event. To prevent the listener
-  // from reloading the document mid-write (clobbering unsaved edits like
-  // a just-inserted table), we tell the caller "we're about to write
-  // path X" BEFORE the IPC roundtrip — see schedule()/flush() below.
-  const pendingWrites = new Set<string>();
 
-  async function run(tab: Tab) {
-    pendingWrites.add(tab.path);
-    const md = serializeMarkdown(tab.content);
-    const results = await Promise.allSettled([
-      tauri.saveFile(tab.path, md).catch(() => null),
-      tauri.saveDraft(tab.id, JSON.stringify(tab.content), tab.path).catch(() => null),
-    ]);
-    pendingWrites.delete(tab.path);
-    if (results[0].status === 'fulfilled' && results[0].value) {
-      onSave?.(tab.path);
+  function cancel(id: string) {
+    window.clearTimeout(timers.get(id));
+    timers.delete(id);
+  }
+
+  async function write(tab: Tab) {
+    const draftId = tab.recoveryId ?? tab.id;
+    try {
+      // 先保留快照，正文写入失败时下次启动仍可恢复。草稿目录不可写时仍尝试保存正文。
+      const snapshot = JSON.stringify({ ...tab.content, format: tab.format });
+      await tauri.saveDraft(draftId, snapshot, tab.path).catch(() => undefined);
+      const md = serializeMarkdown(tab.content);
+      const { mtimeMs } = tab.format ? await tauri.saveDocument(tab.path, md, tab.format)
+        : await tauri.saveFile(tab.path, md);
+      useTabsStore.getState().markSaved(tab, mtimeMs);
+      await tauri.deleteDraft(draftId).catch(() => undefined);
+    } catch (error) {
+      useTabsStore.getState().markSaveFailed(tab, errorMessage(error));
+      throw error;
     }
   }
 
+  function save(id: string): Promise<void> {
+    cancel(id);
+    const tab = getTab(id);
+    if (!tab || stopped) return Promise.resolve();
+    const previous = writes.get(id);
+    if (previous?.tab.content === tab.content) return previous.done;
+
+    // 手动、自动和关闭时保存都走同一队列。前次失败不妨碍新版本重试。
+    const done = (previous ? previous.done.catch(() => undefined).then(() => write(tab)) : write(tab))
+      .finally(() => {
+        if (writes.get(id)?.done === done) writes.delete(id);
+      });
+    writes.set(id, { tab, done });
+    return done;
+  }
+
   return {
-    schedule(tabId: string) {
-      if (stopped) return;
-      if (timer != null) window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        timer = null;
-        const tab = getTab();
-        if (tab && tab.id === tabId) void run(tab);
-      }, debounceMs);
+    save,
+    cancel,
+    finish(id: string) {
+      const tab = getTab(id);
+      return tab?.dirty && !tab.restored ? save(id) : writes.get(id)?.done ?? Promise.resolve();
     },
-    /** Paths we are currently writing; the AppLayout external-change
-     *  listener treats these as our own writes and ignores them. */
-    isOurWrite(path: string): boolean {
-      return pendingWrites.has(path);
+    schedule(id: string) {
+      if (stopped) return;
+      cancel(id);
+      timers.set(id, window.setTimeout(() => {
+        void save(id).catch(() => undefined); // 状态栏展示错误，避免每次输入都弹窗。
+      }, debounceMs));
+    },
+    isOurWrite(path: string) {
+      return Array.from(writes.values()).some(({ tab }) => tab.path === path);
     },
     stop() {
       stopped = true;
-      if (timer != null) window.clearTimeout(timer);
-    },
-    flush() {
-      if (timer != null) {
-        window.clearTimeout(timer);
-        timer = null;
-        const tab = getTab();
-        if (tab) void run(tab);
-      }
+      timers.forEach((_, id) => cancel(id));
     },
   };
 }

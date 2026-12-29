@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { tauri, type DraftEntry } from '../tauri/client';
+import { save } from '@tauri-apps/plugin-dialog';
+import { tauri, errorMessage, type DraftEntry, type TextFormat } from '../tauri/client';
 import { useT } from '../i18n/use-translation';
 import { useTabsStore } from '../tabs/store';
 import type { JSONContent } from '@tiptap/core';
@@ -24,49 +25,39 @@ export function RecoveryDialog({ onClose }: { onClose: () => void }) {
     tauri.listDrafts().then(setDrafts).catch(() => setDrafts([]));
   }, []);
 
-  const refresh = () => {
-    tauri.listDrafts().then(setDrafts).catch(() => setDrafts([]));
-  };
+  const hide = (id: string) => setDrafts((items) => items.filter((d) => d.fileId !== id));
 
   const handleRestore = async (fileId: string) => {
     setRestoring(fileId);
     setError(null);
     try {
       const payload = await tauri.readDraft(fileId);
-      const content: JSONContent = JSON.parse(payload.json || '{}');
-      const addTab = useTabsStore.getState().addTab;
-      if (payload.path) {
-        // Path is known — restore as a real tab. Use addTab which dedupes
-        // by path; if a tab already exists we just land on it.
-        addTab({
-          path: payload.path,
-          title: payload.path.split(/[\\/]/).pop() || payload.path,
-          content,
-          mtimeMs: 0,
-        });
-      } else {
-        // No path (draft from an unsaved buffer); open as a new untitled tab
-        // pointed at a synthetic path so the user can save-as later.
-        const synthPath = `__recovery__/${fileId}.md`;
-        addTab({
-          path: synthPath,
-          title: fileId,
-          content,
-          mtimeMs: 0,
-        });
+      const { format, ...content }: JSONContent & { format?: TextFormat } = JSON.parse(payload.json || '{}');
+      if (content?.type !== 'doc' || !Array.isArray(content.content)) throw new Error(t('recovery.invalid'));
+      const path = payload.path || await save({ defaultPath: 'untitled.md', filters: [{ name: 'Markdown', extensions: ['md'] }] });
+      if (!path) return;
+      const { tabs, addTab } = useTabsStore.getState();
+      if (tabs.some((tab) => tab.path === path)) {
+        setError(t('recovery.alreadyOpen'));
+        return;
       }
-      await tauri.deleteDraft(fileId);
-      refresh();
+      // 恢复只读入内存，直到正文成功写入磁盘才清理该草稿。
+      addTab({ path, title: path.split(/[\\/]/).pop() || path, content, format, mtimeMs: 0, recoveryId: fileId });
+      hide(fileId);
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     } finally {
       setRestoring(null);
     }
   };
 
   const handleDiscard = async (fileId: string) => {
-    await tauri.deleteDraft(fileId);
-    refresh();
+    try {
+      await tauri.deleteDraft(fileId);
+      hide(fileId);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
   };
 
   return (

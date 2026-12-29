@@ -28,6 +28,7 @@ export function App() {
           title: path.split(/[\\/]/).pop() || path,
           content: json,
           mtimeMs: fc.mtimeMs,
+          format: fc.format,
         });
       };
       // Auto-open v0.2 demo file (set by SHARKMD_DEMO_FILE env) for screenshots.
