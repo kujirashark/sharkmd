@@ -2,6 +2,13 @@
 
 所有 sharkmd 的版本变更记录。格式遵循 [Keep a Changelog](https://keepachangelog.com/)。
 
+## [0.4.3] - 2026-11-08
+
+### 修复
+
+- **PDF 导出只出一页**：导出 iframe 原为 `position:fixed; height:100%` 仅覆盖一个视口，WebView2 `PrintToPdf` 只捕获可视内容。改为正常文档流注入并按内容实际 `scrollHeight` 撑开，完整文档自然分页。
+- **PDF 文字发灰不可读**：按当前主题传 `github-dark` 时，WebView2 默认不打印背景色，深底浅字变成白底灰字。PDF 导出现强制使用印刷友好的 `github-light` 主题（PDF 属交付/打印场景，浅色印刷稿语义更正确）；DOCX / HTML 导出行为不变。
+
 ## [0.4.2] - 2026-11-08
 
 **「纸感精致」UI 升级版**。视觉方向调整为大众亲和 + 高端克制：浅色优先、暖纸底、低饱和单主色。

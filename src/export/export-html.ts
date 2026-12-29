@@ -98,11 +98,13 @@ async function renderBlock(node: JSONContent, theme: 'github-light' | 'github-da
       return await renderCodeBlock(text, language, theme);
     }
     case 'bulletList':
+    case 'taskList':
     case 'orderedList': {
-      const tag = node.type === 'bulletList' ? 'ul' : 'ol';
+      const tag = node.type === 'orderedList' ? 'ol' : 'ul';
+      const start = Number(node.attrs?.start ?? node.attrs?.order ?? 1);
       const items = await Promise.all(
         (node.content ?? []).map(async (li) => {
-          if (li.type === 'taskItem') {
+          if (li.type === 'taskItem' || typeof li.attrs?.checked === 'boolean') {
             const checked = (li.attrs as any)?.checked ? 'checked' : '';
             const inner = await Promise.all((li.content ?? []).map((c) => renderBlock(c, theme)));
             return `<li><input type="checkbox" disabled ${checked}/> ${inner.join('')}</li>`;
@@ -111,7 +113,8 @@ async function renderBlock(node: JSONContent, theme: 'github-light' | 'github-da
           return `<li>${inner.join('')}</li>`;
         })
       );
-      return `<${tag}>${items.join('')}</${tag}>`;
+      const attr = tag === 'ol' && Number.isInteger(start) && start !== 1 ? ` start="${start}"` : '';
+      return `<${tag}${attr}>${items.join('')}</${tag}>`;
     }
     case 'horizontalRule':
       return '<hr/>';
@@ -135,17 +138,14 @@ async function renderBlock(node: JSONContent, theme: 'github-light' | 'github-da
           const cells = await Promise.all(
             (row.content ?? []).map(async (cell) => {
               const inner = await Promise.all((cell.content ?? []).map((c) => renderBlock(c, theme)));
-              return `<td>${inner.join('')}</td>`;
+              const tag = cell.type === 'tableHeader' ? 'th' : 'td';
+              return `<${tag}>${inner.join('')}</${tag}>`;
             })
           );
           return `<tr>${cells.join('')}</tr>`;
         })
       );
       return `<table>${rows.join('')}</table>`;
-    }
-    case 'taskList': {
-      // Already handled in orderedList/bulletList above for taskItem.
-      return '';
     }
     default:
       return '';
@@ -204,60 +204,85 @@ ${body}
  * Render the document as PDF using the WebView2 native PrintToPdf pipeline.
  *
  * Strategy:
- *   1. Build a fullscreen iframe with `srcdoc = html` and inject into <body>.
- *   2. Wait for iframe.onload (HTML fully parsed; KaTeX/Shiki are sync so this
- *      means the page is visually complete).
- *   3. Call the Tauri command `print_to_pdf(path)` which screenshots the entire
- *      webview (including iframe) into a real PDF file on disk.
- *   4. Remove the iframe.
- *
- * Tauri's WebView2 PrintToPdf runs entirely in-process — no popup, no extra
- * browser window, no user dialog. Output is identical to what Word/Edge would
- * produce when printing to "Microsoft Print to PDF".
+ *   1. Force the print-optimized light theme: WebView2 PrintToPdf does NOT
+ *      print background colors by default, so dark-theme text (light gray)
+ *      would be unreadable on the white page. PDF is a submission artifact —
+ *      light "print manuscript" is the correct semantics anyway.
+ *   2. Inject a normal-flow iframe (NOT fixed/100vh) sized to the full content
+ *      scrollHeight, so WebView2 paginates the entire document instead of
+ *      capturing only the viewport (which produced single-page exports).
+ *   3. Wait for iframe.onload + layout settle, call `print_to_pdf(path)`.
+ *   4. Remove the injected host and restore the app DOM.
  */
 export async function exportToPDF(doc: JSONContent, opts: ExportOptions, destPath: string): Promise<void> {
-  const html = await exportToHTML(doc, opts);
+  const html = await exportToHTML(doc, { ...opts, theme: 'github-light' });
 
-  // Create a fullscreen iframe for the print preview.
+  // Host in normal document flow so its height extends the printable page.
+  const host = document.createElement('div');
+  host.className = 'pdf-print-host';
+  host.style.cssText = 'position:static;width:100%;background:#fff;';
+
+  // Hide every app element while printing, keep only the host in flow.
+  const style = document.createElement('style');
+  style.id = 'pdf-print-style';
+  style.textContent =
+    'body > *:not(.pdf-print-host){display:none !important}' +
+    'html,body{overflow:visible !important;height:auto !important}' +
+    // Hide scrollbars: the oversized print host makes the page scrollable,
+    // and WebView2 PrintToPdf would capture the scrollbar into the PDF.
+    '*{scrollbar-width:none !important;-ms-overflow-style:none !important}' +
+    '*::-webkit-scrollbar{display:none !important;width:0 !important;height:0 !important}';
+
   const iframe = document.createElement('iframe');
   iframe.setAttribute('aria-hidden', 'true');
-  iframe.style.cssText = [
-    'position:fixed',
-    'inset:0',
-    'width:100%',
-    'height:100%',
-    'border:0',
-    'background:#fff',
-    'z-index:2147483647', // sit above any UI
-  ].join(';');
+  iframe.style.cssText = 'display:block;width:100%;border:0;background:#fff;';
   iframe.srcdoc = html;
-  document.body.appendChild(iframe);
+  host.appendChild(iframe);
+
+  const prevHtmlOverflow = document.documentElement.style.overflow;
+  const prevBodyOverflow = document.body.style.overflow;
+  document.head.appendChild(style);
+  document.body.appendChild(host);
+  document.documentElement.style.overflow = 'visible';
+  document.body.style.overflow = 'visible';
 
   try {
     await new Promise<void>((resolve, reject) => {
-      const onLoad = () => {
-        iframe.removeEventListener('load', onLoad);
-        iframe.removeEventListener('error', onError);
-        // Small extra delay so KaTeX/Shiki layout settles.
-        setTimeout(resolve, 100);
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        // Size the iframe to the full content height so PrintToPdf paginates
+        // everything. Extra delay lets KaTeX/Shiki layout settle.
+        try {
+          const idoc = iframe.contentDocument;
+          const h = Math.max(
+            idoc?.documentElement?.scrollHeight ?? 0,
+            idoc?.body?.scrollHeight ?? 0,
+          );
+          iframe.style.height = `${Math.max(h, 1000)}px`;
+        } catch {
+          iframe.style.height = '4000px';
+        }
+        setTimeout(resolve, 150);
       };
       const onError = () => {
-        iframe.removeEventListener('load', onLoad);
-        iframe.removeEventListener('error', onError);
+        if (settled) return;
+        settled = true;
         reject(new Error('打印预览 iframe 加载失败'));
       };
-      iframe.addEventListener('load', onLoad);
+      iframe.addEventListener('load', finish);
       iframe.addEventListener('error', onError);
-      // Hard timeout: 10s.
-      setTimeout(() => {
-        iframe.removeEventListener('load', onLoad);
-        iframe.removeEventListener('error', onError);
-        resolve();
-      }, 10000);
+      // Hard timeout fallback.
+      setTimeout(finish, 10000);
     });
 
     await tauri.printToPdf(destPath);
   } finally {
     iframe.remove();
+    host.remove();
+    style.remove();
+    document.documentElement.style.overflow = prevHtmlOverflow;
+    document.body.style.overflow = prevBodyOverflow;
   }
 }
