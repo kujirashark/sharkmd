@@ -1,16 +1,12 @@
 import { FilePlus2, FileText, FolderOpen, Import } from 'lucide-react';
+import logo from '../assets/sharkmd-logo.svg';
 import { useT } from '../i18n/use-translation';
 import './Welcome.css';
 
 export function Brand() {
   return (
     <span className="brand">
-      <svg viewBox="0 0 80 64" fill="none" aria-hidden="true">
-        <path fill="var(--fin)" d="M4 45C22 40 20 12 61 3c3-.7 4 1 2 4-9 12-10 25-4 37C39 44 30 27 4 45Z" />
-        <path fill="var(--fin-light)" d="M4 45C22 40 20 12 61 3 38 15 42 26 32 37 23 35 14 38 4 45Z" />
-        <path fill="var(--fin)" d="M2 52C30 24 48 66 78 40 55 77 28 39 2 52Z" />
-        <path fill="var(--fin-light)" d="M10 57C25 49 36 59 48 60 33 65 23 55 10 57Z" />
-      </svg>
+      <img src={logo} alt="" draggable={false} />
       <span>shark<span>md</span></span>
     </span>
   );

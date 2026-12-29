@@ -7,7 +7,7 @@
   letter-spacing: -.05em;
   user-select: none;
 }
-.brand svg { width: 31px; }
+.brand img { width: 26px; aspect-ratio: 1; }
 .brand > span > span { color: var(--fin); }
 .welcome {
   --sun: #ffdab1;
@@ -57,7 +57,7 @@
 }
 .welcome h1 { margin: 0; line-height: 1; }
 .welcome .brand { flex-direction: column; gap: 13px; font-size: 48px; }
-.welcome .brand svg { width: 94px; }
+.welcome .brand img { width: 84px; filter: drop-shadow(0 8px 12px #155ed42b); }
 .welcome p { margin: 14px 0 42px; font-size: 15px; color: var(--text-secondary); letter-spacing: .04em; }
 .welcome-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .welcome-actions button {
@@ -99,7 +99,7 @@
 @media (max-height: 740px), (max-width: 900px) and (max-height: 800px) {
   .welcome section { padding-top: 24px; }
   .welcome .brand { font-size: 38px; gap: 6px; }
-  .welcome .brand svg { width: 70px; }
+  .welcome .brand img { width: 62px; }
   .welcome p { margin-bottom: 24px; }
 }
 @media (max-width: 900px) {

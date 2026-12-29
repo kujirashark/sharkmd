@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="title">
+  <title id="title">sharkmd · 折页与鲨鱼鳍</title>
+  <defs>
+    <linearGradient id="ocean" x1="76" y1="4" x2="391" y2="508" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#239eff"/>
+      <stop offset=".53" stop-color="#126cf0"/>
+      <stop offset="1" stop-color="#1042bc"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="250" y1="129" x2="232" y2="302" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff"/>
+      <stop offset=".78" stop-color="#f5fcff"/>
+      <stop offset="1" stop-color="#d9f7ff"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="353" y1="104" x2="294" y2="271" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#bcf7ff"/>
+      <stop offset="1" stop-color="#55d9ff"/>
+    </linearGradient>
+    <linearGradient id="wake" x1="70" y1="334" x2="397" y2="364" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#74ecff"/>
+      <stop offset=".48" stop-color="#cffaff"/>
+      <stop offset="1" stop-color="#fff"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#ocean)" d="M158 0H354C410 0 438 6 463 24Q478 35 488 49C506 74 512 102 512 158V354C512 410 506 438 488 463Q477 478 463 488C438 506 410 512 354 512H158C102 512 74 506 49 488Q34 477 24 463C6 438 0 410 0 354V158C0 102 6 74 24 49Q35 34 49 24C74 6 102 0 158 0Z"/>
+  <!-- 纸页的外缘沿背鳍上扬，右侧的折面落到浪脊。 -->
+  <path fill="url(#paper)" d="M88 313C139 277 148 224 201 168C240 127 294 98 355 85C362 83.5 366 89 362 95C313 159 302 231 337 306C261 300 188 239 88 313Z"/>
+  <path fill="url(#fold)" d="M362 95C313 159 302 231 337 306C295.2 302.7 254.31 282.76 209.33 277.8C268 257 279 147 362 95Z"/>
+  <!-- 一道蓝色留白将鳍与前景的波浪分开，缩小后仍可辨认。 -->
+  <path fill="url(#wake)" d="M57 374C127 289 196 288 270 315C347 343 395 337 453 278C414 372 344 409 250 371C178 342 131 329 57 374Z"/>
+  <path fill="#62e2ff" d="M98 403C163 350 212 395 276 411C208 432 162 379 98 403Z"/>
+</svg>
