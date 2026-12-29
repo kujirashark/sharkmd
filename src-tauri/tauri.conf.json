@@ -11,13 +11,22 @@
   },
   "app": {
     "windows": [
-      { "label": "main", "title": "sharkmd", "width": 1280, "height": 820, "minWidth": 1200, "minHeight": 700 }
+      { "label": "main", "title": "sharkmd", "width": 1280, "height": 820, "minWidth": 1200, "minHeight": 700, "dragDropEnabled": true }
     ],
     "security": { "csp": null }
   },
   "bundle": {
     "active": true,
     "targets": "all",
+    "fileAssociations": [
+      {
+        "ext": ["md", "markdown", "mdown", "mkd", "mdx"],
+        "name": "Markdown",
+        "description": "Markdown",
+        "mimeType": "text/markdown",
+        "role": "Editor"
+      }
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
