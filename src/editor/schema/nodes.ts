@@ -1,4 +1,4 @@
-// MVP 节点集：与 GFM 对齐但 MVP 阶段 heading 只到 H4
+// 编辑器节点集，与 Markdown 桥接使用的节点属性保持一致。
 export const nodes = {
   doc: { content: 'block+' },
   paragraph: {
@@ -12,7 +12,7 @@ export const nodes = {
     content: 'inline*',
     group: 'block',
     defining: true,
-    parseDOM: [1, 2, 3, 4].map((level) => ({ tag: `h${level}`, attrs: { level } })),
+    parseDOM: [1, 2, 3, 4, 5, 6].map((level) => ({ tag: `h${level}`, attrs: { level } })),
     toDOM: (node: any) => [`h${node.attrs.level}`, 0] as const,
   },
   blockquote: {
@@ -44,7 +44,7 @@ export const nodes = {
     toDOM: () => ['ul', 0] as const,
   },
   orderedList: {
-    attrs: { order: { default: 1 } },
+    attrs: { start: { default: 1 } },
     content: 'listItem+',
     group: 'block',
     parseDOM: [{ tag: 'ol' }],
@@ -90,9 +90,9 @@ export const nodes = {
     toDOM: (node: any) => ['div', { class: 'math-display', 'data-latex': node.attrs.latex }, 0] as const,
   },
   image: {
-    inline: false,
-    attrs: { src: {}, alt: { default: null } },
-    group: 'block',
+    inline: true,
+    attrs: { src: {}, alt: { default: null }, title: { default: null } },
+    group: 'inline',
     draggable: true,
     parseDOM: [{ tag: 'img[src]' }],
     toDOM: (node: any) => ['img', { src: node.attrs.src, alt: node.attrs.alt }] as const,

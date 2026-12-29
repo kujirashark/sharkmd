@@ -1,4 +1,4 @@
-import { Extension, InputRule } from '@tiptap/core';
+import { Extension, InputRule, textblockTypeInputRule, wrappingInputRule } from '@tiptap/core';
 import type { Schema } from 'prosemirror-model';
 
 /**
@@ -20,87 +20,23 @@ import type { Schema } from 'prosemirror-model';
 
 type RuleSet = (schema: Schema) => InputRule[];
 
-function headingRule(schema: Schema, level: number): InputRule {
-  return new InputRule({
-    find: new RegExp(`^(#{1,6}) $`),
-    handler: ({ state, range, match }) => {
-      const tr = state.tr;
-      const hashes = match[1] ?? '';
-      const lvl = Math.min(4, Math.max(1, hashes.length));
-      if (lvl !== level) return null;
-      const $start = state.doc.resolve(range.from);
-      const blockRange = $start.blockRange();
-      if (!blockRange) return null;
-      tr.delete(range.from, range.to);
-      tr.setBlockType(blockRange.start, blockRange.end, schema.nodes.heading!, { level });
+// 使用 TipTap 的规则在删除前缀后重新计算块位置，避免在文末复用越界的旧范围。
+export const blockRules: RuleSet = (schema) => [
+  textblockTypeInputRule({
+    find: /^(#{1,6}) $/, type: schema.nodes.heading,
+    getAttributes: (match) => ({ level: match[1].length }),
+  }),
+  wrappingInputRule({ find: /^[-*+] $/, type: schema.nodes.bulletList }),
+  wrappingInputRule({ find: /^1\. $/, type: schema.nodes.orderedList }),
+  wrappingInputRule({ find: /^> $/, type: schema.nodes.blockquote }),
+  textblockTypeInputRule({ find: /^```$/, type: schema.nodes.codeBlock }),
+  new InputRule({
+    find: /^---$/,
+    handler: ({ range, chain }) => {
+      chain().deleteRange(range).setHorizontalRule().run();
     },
-  });
-}
-
-export const blockRules: RuleSet = (schema) => {
-  const headingRules: InputRule[] = [];
-  for (let level = 1; level <= 4; level++) {
-    headingRules.push(headingRule(schema, level));
-  }
-  return [
-    ...headingRules,
-    new InputRule({
-      find: /^[-*+] $/,
-      handler: ({ state, range }) => {
-        const tr = state.tr;
-        const $start = state.doc.resolve(range.from);
-        const blockRange = $start.blockRange();
-        if (!blockRange) return null;
-        tr.delete(range.from, range.to);
-        tr.wrap(blockRange, [{ type: schema.nodes.bulletList! }]);
-      },
-    }),
-    new InputRule({
-      find: /^1\. $/,
-      handler: ({ state, range }) => {
-        const tr = state.tr;
-        const $start = state.doc.resolve(range.from);
-        const blockRange = $start.blockRange();
-        if (!blockRange) return null;
-        tr.delete(range.from, range.to);
-        tr.wrap(blockRange, [{ type: schema.nodes.orderedList!, attrs: { order: 1 } }]);
-      },
-    }),
-    new InputRule({
-      find: /^> $/,
-      handler: ({ state, range }) => {
-        const tr = state.tr;
-        const $start = state.doc.resolve(range.from);
-        const blockRange = $start.blockRange();
-        if (!blockRange) return null;
-        tr.delete(range.from, range.to);
-        tr.wrap(blockRange, [{ type: schema.nodes.blockquote! }]);
-      },
-    }),
-    new InputRule({
-      find: /^```$/,
-      handler: ({ state, range }) => {
-        const tr = state.tr;
-        const $start = state.doc.resolve(range.from);
-        const blockRange = $start.blockRange();
-        if (!blockRange) return null;
-        tr.delete(range.from, range.to);
-        tr.setBlockType(blockRange.start, blockRange.end, schema.nodes.codeBlock!, { language: null });
-      },
-    }),
-    new InputRule({
-      find: /^---$/,
-      handler: ({ state, range }) => {
-        const tr = state.tr;
-        const $start = state.doc.resolve(range.from);
-        const blockRange = $start.blockRange();
-        if (!blockRange) return null;
-        tr.delete(range.from, range.to);
-        tr.replaceWith(blockRange.start, blockRange.end, schema.nodes.horizontalRule!.create());
-      },
-    }),
-  ];
-};
+  }),
+];
 
 export const inlineRules: RuleSet = (schema) => [
   new InputRule({

@@ -1,5 +1,6 @@
-import { Node, mergeAttributes } from '@tiptap/core';
-import { ReactNodeViewRenderer } from '@tiptap/react';
+import CodeBlock from '@tiptap/extension-code-block';
+import { NodeViewWrapper, NodeViewContent, ReactNodeViewRenderer } from '@tiptap/react';
+import { useThemeStore } from '../../theme/store';
 import { useEffect, useState } from 'react';
 import type { NodeViewProps } from '@tiptap/react';
 import { useTranslation } from 'react-i18next';
@@ -48,12 +49,7 @@ function loadShiki(): Promise<import('shiki').Highlighter> {
   return shikiPromise;
 }
 
-function getThemeName(): 'github-light' | 'github-dark' {
-  if (typeof document === 'undefined') return 'github-light';
-  return document.documentElement.getAttribute('data-theme') === 'dark' ? 'github-dark' : 'github-light';
-}
-
-function CodeBlockNodeView({ node }: NodeViewProps) {
+function CodeBlockNodeView({ node, editor, getPos }: NodeViewProps) {
   const { t } = useTranslation();
   const language = (node.attrs.language as string | null) || '';
   const text = node.textContent || '';
@@ -61,7 +57,7 @@ function CodeBlockNodeView({ node }: NodeViewProps) {
   const [svg, setSvg] = useState<string>('');
   const [error, setError] = useState<string>('');
   const [highlighted, setHighlighted] = useState<string>('');
-  const [highlightError, setHighlightError] = useState<string>('');
+  const theme = useThemeStore((state) => state.theme === 'dark' ? 'github-dark' : 'github-light');
   const [showSource, setShowSource] = useState(false);
 
   // Mermaid rendering
@@ -97,7 +93,6 @@ function CodeBlockNodeView({ node }: NodeViewProps) {
       try {
         const hl = await loadShiki();
         if (cancelled) return;
-        const theme = getThemeName();
         try {
           const html = hl.codeToHtml(text, {
             lang: language as any,
@@ -105,74 +100,52 @@ function CodeBlockNodeView({ node }: NodeViewProps) {
           });
           if (!cancelled) {
             setHighlighted(html);
-            setHighlightError('');
           }
         } catch (langErr) {
           // Unknown language — fall back to plain
           if (!cancelled) {
             setHighlighted('');
-            setHighlightError('');
           }
         }
-      } catch (e) {
-        if (!cancelled) setHighlightError(String((e as Error).message ?? e));
+      } catch {
+        if (!cancelled) setHighlighted('');
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [isMermaid, language, text]);
+  }, [isMermaid, language, text, theme]);
 
-  if (isMermaid) {
-    if (showSource) {
-      return (
-        <pre
-          className="code-block mermaid-source"
-          onBlur={() => setShowSource(false)}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              e.preventDefault();
-              setShowSource(false);
-            }
-          }}
-        >
-          <code className="language-mermaid" contentEditable suppressContentEditableWarning>
-            {text}
-          </code>
-        </pre>
-      );
-    }
-    return (
-      <div
-        className="mermaid-block"
-        onDoubleClick={() => setShowSource(true)}
-        data-language="mermaid"
-      >
-        {error ? (
-          <pre className="mermaid-error">{t('mermaid.renderError', { msg: error })}\n\n{text}</pre>
-        ) : svg ? (
-          <div className="mermaid-svg" dangerouslySetInnerHTML={{ __html: svg }} />
-        ) : (
-          <pre className="mermaid-loading">{t('mermaid.loading')}\n\n{text}</pre>
-        )}
-      </div>
-    );
-  }
+  useEffect(() => {
+    const sync = () => setShowSource(editor.isFocused && editor.state.selection.$from.parent === node);
+    sync();
+    editor.on('selectionUpdate', sync).on('focus', sync).on('blur', sync);
+    return () => { editor.off('selectionUpdate', sync).off('focus', sync).off('blur', sync); };
+  }, [editor, node]);
 
-  // Plain or Shiki-highlighted code block
+  // 始终挂载 ProseMirror 的内容容器；预览只读，进入编辑时显示真实源码。
+  const preview = !showSource && (isMermaid || !!highlighted);
+  const edit = () => {
+    const pos = getPos();
+    if (typeof pos !== 'number') return;
+    setShowSource(true);
+    editor.chain().setTextSelection(pos + 1).focus().run();
+  };
   return (
-    <pre className="code-block" data-language={language || ''}>
-      {highlighted ? (
-        <code
-          className={`language-${language}`}
-          dangerouslySetInnerHTML={{ __html: highlighted.replace(/^<pre[^>]*>|<\/pre>$/g, '').replace(/^<code[^>]*>|<\/code>$/g, '') }}
-        />
-      ) : highlightError ? (
-        <code className="highlight-error">⚠ {highlightError}</code>
-      ) : (
-        <code className={language ? `language-${language}` : ''}>{text}</code>
+    <NodeViewWrapper data-language={language}>
+      {preview && isMermaid && (
+        <div className="mermaid-block" contentEditable={false} onDoubleClick={edit}>
+          {error ? <pre className="mermaid-error">{t('mermaid.renderError', { msg: error })}{'\n\n'}{text}</pre>
+            : svg ? <div className="mermaid-svg" dangerouslySetInnerHTML={{ __html: svg }} />
+              : <pre className="mermaid-loading">{t('mermaid.loading')}{'\n\n'}{text}</pre>}
+        </div>
       )}
-    </pre>
+      {preview && !isMermaid && <div className="code-block" contentEditable={false}
+        onClick={edit} dangerouslySetInnerHTML={{ __html: highlighted }} />}
+      <pre className="code-block" style={{ display: preview ? 'none' : undefined }}>
+        <NodeViewContent as="code" className={language ? `language-${language}` : ''} />
+      </pre>
+    </NodeViewWrapper>
   );
 }
 
@@ -182,29 +155,8 @@ function CodeBlockNodeView({ node }: NodeViewProps) {
  * - Applies Shiki syntax highlighting for supported languages
  * - Falls back to plain monospace for unknown languages
  */
-export const CodeBlockWithMermaid = Node.create({
-  name: 'codeBlock',
-  group: 'block',
-  content: 'text*',
-  marks: '',
-  code: true,
-  defining: true,
-  addAttributes() {
-    return {
-      language: { default: null },
-    };
-  },
-  parseHTML() {
-    return [{ tag: 'pre', preserveWhitespace: 'full' as const }];
-  },
-  renderHTML({ node, HTMLAttributes }) {
-    return [
-      'pre',
-      mergeAttributes(HTMLAttributes, { 'data-language': node.attrs.language ?? '' }),
-      ['code', { class: node.attrs.language ? `language-${node.attrs.language}` : '' }, 0],
-    ];
-  },
+export const CodeBlockWithMermaid = CodeBlock.extend({
   addNodeView() {
-    return ReactNodeViewRenderer(CodeBlockNodeView);
+    return ReactNodeViewRenderer(CodeBlockNodeView, { contentDOMElementTag: 'span' });
   },
 });

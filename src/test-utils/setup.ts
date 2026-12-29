@@ -1,4 +1,5 @@
 import '@testing-library/jest-dom/vitest';
+import '../i18n';
 
 // jsdom's Blob is missing arrayBuffer(); polyfill from FileReader
 if (typeof Blob !== 'undefined' && !Blob.prototype.arrayBuffer) {

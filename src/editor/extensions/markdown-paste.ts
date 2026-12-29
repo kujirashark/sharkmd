@@ -1,5 +1,9 @@
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Slice } from '@tiptap/pm/model';
+import type { EditorView } from '@tiptap/pm/view';
+import { errorMessage } from '../../tauri/client';
+import i18n from '../../i18n';
 import { parseMarkdown } from '../bridge';
 import { extractImageFromClipboard } from '../../assets/paste-handler';
 
@@ -12,7 +16,15 @@ import { extractImageFromClipboard } from '../../assets/paste-handler';
  */
 export function detectMarkdown(text: string): boolean {
   if (!text) return false;
-  return /(^|\n)(#{1,6} |[-*+] |\d+\. |> |```)|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\)/.test(text);
+  return /(^|\n)(#{1,6} |[-*+] |\d+\. |> |```|\|?.+\|.+\r?\n\|?\s*:?-+)|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\)/.test(text);
+}
+
+function insertMarkdown(view: EditorView, md: string) {
+  if (view.isDestroyed) return;
+  const doc = view.state.schema.nodeFromJSON(parseMarkdown(md));
+  const inline = doc.childCount === 1 && doc.firstChild?.type.name === 'paragraph';
+  const slice = new Slice(inline ? doc.firstChild!.content : doc.content, 0, 0);
+  view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView());
 }
 
 export interface MarkdownPasteOptions {
@@ -44,7 +56,7 @@ export const MarkdownPaste = Extension.create<MarkdownPasteOptions>({
         props: {
           handlePaste(view, event) {
             const cd = event.clipboardData;
-            if (!cd) return false;
+            if (!cd || view.state.selection.$from.parent.type.spec.code) return false;
             const currentFilePath = storage.currentFilePath ?? '';
 
             // 1) Image branch — clipboard image / screenshot tool paste.
@@ -56,14 +68,8 @@ export const MarkdownPaste = Extension.create<MarkdownPasteOptions>({
                 if (it.type?.startsWith('image/')) {
                   event.preventDefault();
                   extractImageFromClipboard(cd, currentFilePath).then((md) => {
-                    if (!md) return;
-                    const json = parseMarkdown(md);
-                    const node = view.state.schema.nodeFromJSON(json);
-                    const tr = view.state.tr
-                      .replaceSelectionWith(node, false)
-                      .scrollIntoView();
-                    view.dispatch(tr);
-                  });
+                    if (md) insertMarkdown(view, md);
+                  }).catch((error) => window.alert(i18n.t('message.saveFailure', { error: errorMessage(error) })));
                   return true;
                 }
               }
@@ -73,12 +79,7 @@ export const MarkdownPaste = Extension.create<MarkdownPasteOptions>({
             const text = cd.getData('text/plain');
             if (!text || !detectMarkdown(text)) return false;
             event.preventDefault();
-            const json = parseMarkdown(text);
-            const node = view.state.schema.nodeFromJSON(json);
-            const tr = view.state.tr
-              .replaceSelectionWith(node, false)
-              .scrollIntoView();
-            view.dispatch(tr);
+            insertMarkdown(view, text);
             return true;
           },
         },

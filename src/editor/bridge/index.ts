@@ -16,7 +16,7 @@ import { tiptapToMdast } from './tiptap-to-mdast';
 export function parseMarkdown(text: string): JSONContent {
   try {
     const mdast = unified().use(remarkParse).use(remarkGfm).use(remarkMath).parse(text);
-    return mdastToTiptap(mdast);
+    return mdastToTiptap(mdast, text);
   } catch (e) {
     return {
       type: 'doc',

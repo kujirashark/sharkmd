@@ -14,6 +14,7 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MarkdownInputRules } from './extensions/markdown-input-rules';
 import { MarkdownPaste } from './extensions/markdown-paste';
+import { MarkdownSource } from './extensions/markdown-source';
 import { MarkdownKeymap } from './extensions/markdown-keymap';
 import { MultiCursor } from './extensions/multi-cursor';
 import { ColumnSelection } from './extensions/column-selection';
@@ -35,6 +36,7 @@ export interface EditorProps {
    * once, the value is cleared so subsequent re-renders don't re-jump.
    */
   initialJump?: { line: number; col: number };
+  onJumpApplied?: () => void;
   /**
    * Spell-check settings from the loaded Settings. SpellCheck is
    * always installed; the `enabled` flag controls whether the plugin
@@ -47,14 +49,14 @@ export interface EditorProps {
 
 const EMPTY_DOC: JSONContent = { type: 'doc', content: [{ type: 'paragraph' }] };
 
-export function Editor({ value, onChange, onEditorReady, currentFilePath, initialJump, spellcheckEnabled, spellcheckLang }: EditorProps) {
+export function Editor({ value, onChange, onEditorReady, currentFilePath, initialJump, onJumpApplied, spellcheckEnabled, spellcheckLang }: EditorProps) {
   const { t } = useTranslation();
   // Always initialize with an empty doc; sync real content via useEffect.
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ codeBlock: false }),
       Link.configure({ openOnClick: false, autolink: false }),
-      Image.configure({ inline: false, allowBase64: true }),
+      Image.configure({ inline: true, allowBase64: true }),
       Table.configure({ resizable: false }),
       TableRow,
       TableHeader,
@@ -65,6 +67,7 @@ export function Editor({ value, onChange, onEditorReady, currentFilePath, initia
       MathDisplay,
       CodeBlockWithMermaid,
       MarkdownInputRules,
+      MarkdownSource,
       MarkdownPaste.configure({ currentFilePath: currentFilePath ?? '' }),
       MarkdownKeymap,
       MultiCursor,
@@ -109,7 +112,8 @@ export function Editor({ value, onChange, onEditorReady, currentFilePath, initia
       return;
     }
     lastAppliedRef.current = value;
-    editor.commands.setContent(value, false);
+    // 首次载入文件不应成为可撤销的编辑，否则 Ctrl+Z 可能直接清空文档。
+    editor.chain().setMeta('addToHistory', false).setContent(value, false).run();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, editor]);
 
@@ -126,6 +130,7 @@ export function Editor({ value, onChange, onEditorReady, currentFilePath, initia
     if (!editor || !initialJump) return;
     const id = window.setTimeout(() => {
       jumpToLineCol(editor, initialJump);
+      onJumpApplied?.();
     }, 0);
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps

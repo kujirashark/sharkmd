@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { render } from '@testing-library/react';
+import { render, act } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { Editor } from './Editor';
 import type { Editor as TiptapEditor } from '@tiptap/core';
@@ -28,7 +28,7 @@ describe('<Editor> mount with SpellCheck (v0.4)', () => {
       </StrictMode>,
     );
     // Wait one tick for useEffect to fire onEditorReady.
-    await new Promise((r) => setTimeout(r, 50));
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
     expect(captured).toBeTruthy();
   });
 
@@ -42,7 +42,7 @@ describe('<Editor> mount with SpellCheck (v0.4)', () => {
         />
       </StrictMode>,
     );
-    await new Promise((r) => setTimeout(r, 50));
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
     expect(container.querySelector('.ProseMirror')).toBeTruthy();
   });
 
@@ -60,7 +60,7 @@ describe('<Editor> mount with SpellCheck (v0.4)', () => {
         />
       </StrictMode>,
     );
-    await new Promise((r) => setTimeout(r, 50));
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
     expect(captured).toBeTruthy();
   });
 });

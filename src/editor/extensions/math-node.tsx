@@ -1,5 +1,5 @@
 import { Node, mergeAttributes } from '@tiptap/core';
-import { ReactNodeViewRenderer } from '@tiptap/react';
+import { NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react';
 import type { NodeViewProps } from '@tiptap/react';
 import { useEffect, useState } from 'react';
 import type Katex from 'katex';
@@ -50,7 +50,7 @@ function MathNodeView({ node, updateAttributes, extension }: NodeViewProps) {
   // swallows Enter / arrow keys globally.
   if (editing) {
     return (
-      <div className={className} contentEditable={false} data-latex={latex}>
+      <NodeViewWrapper as={isDisplay ? 'div' : 'span'} className={className} contentEditable={false} data-latex={latex}>
         <textarea
           autoFocus
           value={draft}
@@ -60,6 +60,7 @@ function MathNodeView({ node, updateAttributes, extension }: NodeViewProps) {
             setEditing(false);
           }}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
               updateAttributes({ latex: draft });
@@ -71,11 +72,11 @@ function MathNodeView({ node, updateAttributes, extension }: NodeViewProps) {
             }
           }}
         />
-      </div>
+      </NodeViewWrapper>
     );
   }
   return (
-    <div
+    <NodeViewWrapper as={isDisplay ? 'div' : 'span'}
       className={className}
       contentEditable={false}
       onDoubleClick={() => {

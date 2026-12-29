@@ -1,164 +1,89 @@
-import type {
-  Root,
-  RootContent,
-  PhrasingContent,
-  Heading,
-  Paragraph,
-  Text,
-  Blockquote,
-  Code,
-  List,
-  ListItem,
-  Table,
-  TableRow,
-  TableCell,
-} from 'mdast';
+import type { Root, RootContent, PhrasingContent, ListItem } from 'mdast';
 import type { JSONContent } from '@tiptap/core';
 
-type Marks = { type: string; attrs?: Record<string, unknown> }[];
+type Marks = NonNullable<JSONContent['marks']>;
 
-function marksToArray(...ms: Marks[]): Marks {
-  return ms.flat();
+function text(value: string, marks: Marks = []): JSONContent[] {
+  // ProseMirror 禁止空文本节点，空单元格和空段落用空内容表示。
+  return value ? [{ type: 'text', text: value, marks: marks.length ? marks : undefined }] : [];
 }
 
-function convertText(node: Text, marks: Marks = []): JSONContent {
-  return { type: 'text', text: node.value, marks: marks.length ? marks : undefined };
-}
-
-function convertInline(node: PhrasingContent, marks: Marks = []): JSONContent {
-  switch (node.type) {
-    case 'text':
-      return convertText(node, marks);
-    case 'strong':
-      return convertInline(node.children[0] as PhrasingContent, marksToArray(marks, [{ type: 'bold' }]));
-    case 'emphasis':
-      return convertInline(node.children[0] as PhrasingContent, marksToArray(marks, [{ type: 'italic' }]));
-    case 'delete':
-      return convertInline(node.children[0] as PhrasingContent, marksToArray(marks, [{ type: 'strike' }]));
-    case 'inlineCode':
-      return { type: 'text', text: node.value, marks: marksToArray(marks, [{ type: 'code' }]) };
-    case 'link':
-      return convertInline(
-        node.children[0] as PhrasingContent,
-        marksToArray(marks, [{ type: 'link', attrs: { href: node.url, title: node.title ?? null } }])
-      );
-    case 'break':
-      return { type: 'hardBreak' };
-    case 'image':
-      return { type: 'image', attrs: { src: node.url, alt: node.alt ?? null } };
-    case 'inlineMath': {
-      // mdast 'inlineMath' from remark-math
-      const m = node as unknown as { value: string };
-      return { type: 'mathInline', attrs: { latex: m.value } };
-    }
-    default:
-      // Fallback: unrecognised inline degrades to empty text
-      return { type: 'text', text: '' };
+export function mdastToTiptap(root: Root, source = ''): JSONContent {
+  function raw(node: RootContent, marks: Marks = []) {
+    const pos = node.position;
+    const value = pos && source ? source.slice(pos.start.offset, pos.end.offset)
+      : 'value' in node ? node.value : '';
+    return text(value, [...marks, { type: 'markdownSource' }]);
   }
-}
 
-function convertBlock(node: RootContent): JSONContent | JSONContent[] | null {
-  switch (node.type) {
-    case 'paragraph': {
-      const para = node as Paragraph;
-      return { type: 'paragraph', content: para.children.map((c) => convertInline(c)) };
-    }
-    case 'heading': {
-      const h = node as Heading;
-      return {
-        type: 'heading',
-        attrs: { level: Math.min(4, Math.max(1, h.depth)) },
-        content: h.children.map((c) => convertInline(c)),
+  function inline(nodes: PhrasingContent[], marks: Marks = []): JSONContent[] {
+    return nodes.flatMap((node): JSONContent[] => {
+      switch (node.type) {
+        case 'text': return text(node.value, marks);
+        case 'strong': return inline(node.children, [...marks, { type: 'bold' }]);
+        case 'emphasis': return inline(node.children, [...marks, { type: 'italic' }]);
+        case 'delete': return inline(node.children, [...marks, { type: 'strike' }]);
+        case 'inlineCode': return text(node.value, [...marks, { type: 'code' }]);
+        case 'link':
+          return node.children.length ? inline(node.children, [...marks, {
+            type: 'link', attrs: { href: node.url, title: node.title ?? null },
+          }]) : raw(node, marks);
+        case 'break': return [{ type: 'hardBreak', marks }];
+        case 'image': return [{ type: 'image', marks, attrs: {
+          src: node.url, alt: node.alt ?? null, title: node.title ?? null,
+        } }];
+        case 'inlineMath': return [{ type: 'mathInline', attrs: { latex: node.value }, marks }];
+        default: return raw(node, marks);
+      }
+    });
+  }
+
+  function listItem(item: ListItem, task: boolean): JSONContent {
+    const content = item.children.map(block);
+    if (content[0]?.type !== 'paragraph') content.unshift({ type: 'paragraph' });
+    return {
+      type: task ? 'taskItem' : 'listItem', content,
+      attrs: item.checked == null ? undefined : { checked: item.checked },
+    };
+  }
+
+  function block(node: RootContent): JSONContent {
+    switch (node.type) {
+      case 'paragraph': return { type: 'paragraph', content: inline(node.children) };
+      case 'heading': return { type: 'heading', attrs: { level: node.depth }, content: inline(node.children) };
+      case 'blockquote': return {
+        type: 'blockquote', content: node.children.length ? node.children.map(block) : [{ type: 'paragraph' }],
       };
-    }
-    case 'blockquote': {
-      const bq = node as Blockquote;
-      return {
-        type: 'blockquote',
-        content: bq.children.flatMap((c) => convertBlock(c) as JSONContent[]),
+      case 'code': return {
+        type: 'codeBlock', attrs: { language: node.lang ?? null, meta: node.meta ?? null }, content: text(node.value),
       };
-    }
-    case 'code': {
-      const c = node as Code;
-      return {
-        type: 'codeBlock',
-        attrs: { language: c.lang ?? null },
-        content: c.value ? [{ type: 'text', text: c.value }] : [],
-      };
-    }
-    case 'math': {
-      // mdast 'math' (block) from remark-math
-      const m = node as unknown as { value: string };
-      return { type: 'mathDisplay', attrs: { latex: m.value } };
-    }
-    case 'list': {
-      const l = node as List;
-      // GFM task list: every direct child is a listItem with `checked` defined.
-      // remark-gfm exposes it via the `checked` field (null = regular list).
-      const isTaskList =
-        !l.ordered && l.children.length > 0 &&
-        l.children.every((c) => c.type === 'listItem' && (c as ListItem).checked !== undefined && (c as ListItem).checked !== null);
-      if (isTaskList) {
+      case 'math': return { type: 'mathDisplay', attrs: { latex: node.value } };
+      case 'list': {
+        const task = !node.ordered && node.children.every((li) => li.checked != null);
         return {
-          type: 'taskList',
-          content: l.children.map((c) => convertListItem(c as ListItem, true)),
+          type: task ? 'taskList' : node.ordered ? 'orderedList' : 'bulletList',
+          attrs: node.ordered ? { start: node.start ?? 1 } : undefined,
+          content: node.children.map((li) => listItem(li, task)),
         };
       }
-      const type = l.ordered ? 'orderedList' : 'bulletList';
-      const attrs = l.ordered ? { order: l.start ?? 1 } : undefined;
-      return { type, attrs, content: l.children.map((c) => convertListItem(c as ListItem, false)) };
+      case 'thematicBreak': return { type: 'horizontalRule' };
+      case 'table': {
+        const width = node.children.reduce((max, row) => Math.max(max, row.children.length), 0);
+        return {
+          type: 'table',
+          content: node.children.map((row, i) => ({
+            type: 'tableRow',
+            content: Array.from({ length: width }, (_, col) => ({
+              type: i === 0 ? 'tableHeader' : 'tableCell',
+              attrs: i === 0 && node.align?.[col] ? { align: node.align[col] } : undefined,
+              content: [{ type: 'paragraph', content: inline(row.children[col]?.children ?? []) }],
+            })),
+          })),
+        };
+      }
+      default: return { type: 'paragraph', content: raw(node) };
     }
-    case 'thematicBreak':
-      return { type: 'horizontalRule' };
-    case 'table': {
-      const t = node as Table;
-      return {
-        type: 'table',
-        content: t.children.map((r) => ({
-          type: 'tableRow',
-          content: (r as TableRow).children.map((c) => convertCell(c)),
-        })),
-      };
-    }
-    case 'html':
-      return null; // MVP: ignore raw HTML
-    default:
-      return null;
   }
-}
 
-function convertListItem(li: ListItem, asTask = false): JSONContent {
-  // listItem: first paragraph is the li body; subsequent blocks keep their order
-  const blocks: JSONContent[] = [];
-  for (const c of li.children) {
-    const b = convertBlock(c);
-    if (b) blocks.push(b as JSONContent);
-  }
-  if (asTask) {
-    return { type: 'taskItem', attrs: { checked: li.checked === true }, content: blocks };
-  }
-  return { type: 'listItem', content: blocks };
-}
-
-function convertCell(cell: TableCell): JSONContent {
-  // MVP: table headers are inferred from the first row at convert time but
-  // lost on round-trip — always emit tableCell here.
-  const para: Paragraph = {
-    type: 'paragraph',
-    children: cell.children.length ? cell.children : [{ type: 'text', value: '' } as Text],
-  } as any;
-  return {
-    type: 'tableCell',
-    content: [convertBlock(para)!] as any,
-  };
-}
-
-export function mdastToTiptap(root: Root): JSONContent {
-  return {
-    type: 'doc',
-    content: root.children
-      .map(convertBlock)
-      .filter((x): x is JSONContent => x !== null)
-      .flatMap((x) => (Array.isArray(x) ? x : [x])),
-  };
+  return { type: 'doc', content: root.children.length ? root.children.map(block) : [{ type: 'paragraph' }] };
 }
