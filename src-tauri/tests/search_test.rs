@@ -152,6 +152,19 @@ async fn search_in_files_max_results_truncates() {
 }
 
 #[tokio::test]
+async fn search_limits_frequent_matches_inside_a_single_file() {
+    let tmp = TempDir::new().unwrap();
+    let path = make_file(&tmp, "a.MD", &"文".repeat(10000));
+    let results = search_in_files(SearchRequest {
+        root: tmp.path().to_string_lossy().to_string(),
+        pattern: "文".into(), use_regex: false, case_sensitive: false, max_results: Some(2),
+    }).await.unwrap();
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[1].col, 2);
+    assert_eq!(results[0].file, path.to_string_lossy());
+}
+
+#[tokio::test]
 async fn search_in_files_skips_large_files() {
     let tmp = TempDir::new().unwrap();
     let big = "x".repeat(3 * 1024 * 1024); // 3 MB

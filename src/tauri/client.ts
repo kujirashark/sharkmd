@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
-export interface FileContent { text: string; size: number; mtimeMs: number }
+export interface TextFormat { encoding: 'UTF-8' | 'UTF-8 BOM' | 'UTF-16LE' | 'UTF-16BE' | 'GBK'; crlf: boolean }
+export interface FileContent { text: string; size: number; mtimeMs: number; format?: TextFormat }
 export interface SaveResult { mtimeMs: number }
 export interface DirEntry { name: string; path: string; isDir: boolean; isMd: boolean }
 export interface DraftEntry { fileId: string; path: string; savedAtMs: number }
@@ -12,8 +13,12 @@ export interface SearchMatch { file: string; relPath: string; line: number; col:
 export interface SearchRequest { root: string; pattern: string; useRegex: boolean; caseSensitive: boolean; maxResults?: number }
 
 export const tauri = {
+  takeOpenFiles: () => invoke<string[]>('take_open_files'),
+  createFile: (path: string) => invoke<void>('create_file', { path }),
   openFile: (path: string) => invoke<FileContent>('open_file', { path }),
   saveFile: (path: string, content: string) => invoke<SaveResult>('save_file', { path, content }),
+  saveDocument: (path: string, content: string, format: TextFormat) =>
+    invoke<SaveResult>('save_document', { path, content, format }),
   saveBinaryFile: (path: string, content: Uint8Array) =>
     invoke<SaveResult>('save_binary_file', { path, content: Array.from(content) }),
   saveAs: (srcPath: string, destPath: string, content: string) =>
@@ -33,3 +38,18 @@ export const tauri = {
   listMarkdownFiles: (root: string) => invoke<MdFileEntry[]>('list_markdown_files', { root }),
   searchInFiles: (req: SearchRequest) => invoke<SearchMatch[]>('search_in_files', { req }),
 } as const;
+
+export function errorMessage(error: unknown): string {
+  return error && typeof error === 'object' && 'message' in error
+    ? String(error.message) : String(error);
+}
+
+// 设置接口按整份文档写入，串行合并不同面板同时发出的修改。
+let settingsQueue = Promise.resolve();
+export function updateSettings(patch: Partial<Settings>) {
+  settingsQueue = settingsQueue.then(async () => {
+    const current = await tauri.getSettings();
+    await tauri.setSettings({ ...current, ...patch });
+  }).catch(() => undefined);
+  return settingsQueue;
+}

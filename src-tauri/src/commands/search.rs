@@ -1,6 +1,5 @@
 use crate::error::{AppError, AppResult};
 use ignore::WalkBuilder;
-use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -68,8 +67,7 @@ fn list_markdown_files_blocking(root: &PathBuf) -> AppResult<Vec<MdFileEntry>> {
         }
 
         let path = entry.path();
-        let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
-        if !matches!(ext, "md" | "markdown" | "mdx") {
+        if !super::fs::is_markdown(path) {
             continue;
         }
 
@@ -78,10 +76,8 @@ fn list_markdown_files_blocking(root: &PathBuf) -> AppResult<Vec<MdFileEntry>> {
             Err(_) => continue,
         };
 
-        let abs_path = match path.canonicalize() {
-            Ok(p) => p,
-            Err(_) => path.to_path_buf(),
-        };
+        // 与文件树使用同一路径，避免 Windows 规范化前缀导致同一文件打开两个标签。
+        let abs_path = if path.is_absolute() { path.to_owned() } else { std::env::current_dir()?.join(path) };
 
         let rel_path = path
             .strip_prefix(root)
@@ -114,26 +110,21 @@ pub async fn search_in_files(req: SearchRequest) -> AppResult<Vec<SearchMatch>> 
     let max = req.max_results.unwrap_or(DEFAULT_MAX_RESULTS) as usize;
     let root = PathBuf::from(&req.root);
 
-    // 1. List markdown files (blocking walk on dedicated thread)
-    let files = list_markdown_files(root.clone()).await?;
-
-    // 2. Compile matcher once. We always use regex: literal/case-insensitive are
-    //    simple regex patterns (escaped + optional case-insensitive flag). This
-    //    avoids building a separate lower-cased memchr path.
     let regex = build_regex(&req.pattern, req.use_regex, req.case_sensitive)?;
-
-    // 3. Parallel search via rayon
-    let root_for_rel = root.clone();
-    let matches: Vec<SearchMatch> = files
-        .par_iter()
-        .flat_map(|entry| match search_file(entry, &regex, &root_for_rel) {
-            Ok(m) => m,
-            Err(_) => Vec::new(),
-        })
-        .collect();
-
-    // 4. Truncate to max_results
-    Ok(matches.into_iter().take(max).collect())
+    if max == 0 || req.pattern.is_empty() {
+        return Ok(Vec::new());
+    }
+    // 按文件顺序扫描，到达上限后停止；避免先复制所有匹配行再截断。
+    tokio::task::spawn_blocking(move || {
+        let mut matches = Vec::new();
+        for entry in list_markdown_files_blocking(&root)? {
+            if let Ok(results) = search_file(&entry, &regex, max - matches.len()) {
+                matches.extend(results);
+            }
+            if matches.len() == max { break; }
+        }
+        Ok(matches)
+    }).await.map_err(|e| AppError::new("join_error", e.to_string()))?
 }
 
 fn build_regex(pattern: &str, use_regex: bool, case_sensitive: bool) -> AppResult<regex::Regex> {
@@ -155,13 +146,13 @@ fn build_regex(pattern: &str, use_regex: bool, case_sensitive: bool) -> AppResul
 fn search_file(
     entry: &MdFileEntry,
     regex: &regex::Regex,
-    _root: &PathBuf,
+    limit: usize,
 ) -> AppResult<Vec<SearchMatch>> {
     if entry.size > MAX_FILE_SIZE {
         return Ok(Vec::new());
     }
 
-    let content = std::fs::read_to_string(&entry.path)?;
+    let (content, _) = super::text::decode(&std::fs::read(&entry.path)?)?;
     let mut results = Vec::new();
 
     for (line_idx, line) in content.lines().enumerate() {
@@ -175,6 +166,7 @@ fn search_file(
                 line_text: line.to_string(),
                 match_text: mat.as_str().to_string(),
             });
+            if results.len() == limit { return Ok(results); }
         }
     }
 
