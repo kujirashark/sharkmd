@@ -103,19 +103,15 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: sharkmd ${{ github.ref_name }}
           body: |
-            See [CHANGELOG.md](./CHANGELOG.md) for full release notes.
+            [完整更新记录](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/CHANGELOG.md)
 
-            ## Downloads
-            Choose your platform:
+            ## 下载
             - **Windows**: `.msi` / `.exe`
-            - **macOS**: `.dmg` (universal: Apple Silicon + Intel)
+            - **macOS**: `.dmg`（Apple 芯片和 Intel 通用）
             - **Linux**: `.AppImage` / `.deb`
 
-            ## Verification
-            sharkmd v0.3.0 ships **unsigned** for all platforms. On first launch:
-            - **macOS**: Right-click → Open → confirm bypass of Gatekeeper
-            - **Windows**: "More info" → "Run anyway" to dismiss SmartScreen
-            - **Linux**: AppImage `chmod +x sharkmd_*.AppImage && ./sharkmd_*.AppImage`
+            ## 安装提示
+            本版安装包未签名。请核对下载来源及文件校验值；系统安全策略可能限制安装或启动。
           draft: true
           prerelease: false
           # softprops@v2 reads artifacts uploaded via actions/upload-artifact and
