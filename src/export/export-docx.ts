@@ -8,6 +8,8 @@ import {
   TableCell,
   HeadingLevel,
   AlignmentType,
+  LevelFormat,
+  type INumberingOptions,
   WidthType,
   BorderStyle,
   UnderlineType,
@@ -30,11 +32,8 @@ export interface DocxExportOptions {
  * Math/mermaid fall back to readable text (true OMML is a v3 upgrade).
  */
 export async function exportToDocx(doc: JSONContent, opts: DocxExportOptions): Promise<Blob> {
-  const children: any[] = [];
-  for (const node of doc.content ?? []) {
-    const built = buildBlock(node, opts);
-    if (built) children.push(...built);
-  }
+  const lists: OrderedLists = [];
+  const children = (doc.content ?? []).flatMap((node) => buildBlock(node, lists));
   const date = new Date().toISOString().slice(0, 10);
   const author = opts.author ?? 'sharkmd';
 
@@ -42,6 +41,7 @@ export async function exportToDocx(doc: JSONContent, opts: DocxExportOptions): P
     creator: author,
     title: opts.title,
     description: `Exported from sharkmd on ${date}`,
+    numbering: { config: lists },
     styles: {
       default: {
         document: {
@@ -62,26 +62,35 @@ export async function exportToDocx(doc: JSONContent, opts: DocxExportOptions): P
         },
       },
     },
-    sections: [{
-      properties: {
-        page: {
-          margin: {
-            top: convertInchesToTwip(1),
-            bottom: convertInchesToTwip(1),
-            left: convertInchesToTwip(1),
-            right: convertInchesToTwip(1),
+    sections: [
+      {
+        properties: {
+          page: {
+            margin: {
+              top: convertInchesToTwip(1),
+              bottom: convertInchesToTwip(1),
+              left: convertInchesToTwip(1),
+              right: convertInchesToTwip(1),
+            },
           },
         },
+        children: [
+          new Paragraph({
+            children: [
+              new TextRun({
+                text: `${author} · ${date}`,
+                italics: true,
+                color: '6B7280',
+                size: 18,
+              }),
+            ],
+            spacing: { after: 200 },
+            border: { bottom: { color: 'E5E7EB', space: 4, style: BorderStyle.SINGLE, size: 6 } },
+          }),
+          ...children,
+        ],
       },
-      children: [
-        new Paragraph({
-          children: [new TextRun({ text: `${author} · ${date}`, italics: true, color: '6B7280', size: 18 })],
-          spacing: { after: 200 },
-          border: { bottom: { color: 'E5E7EB', space: 4, style: BorderStyle.SINGLE, size: 6 } },
-        }),
-        ...children,
-      ],
-    }],
+    ],
   });
 
   return await Packer.toBlob(document);
@@ -91,27 +100,33 @@ export async function exportToDocx(doc: JSONContent, opts: DocxExportOptions): P
 // Block-level
 // ──────────────────────────────────────────────────────────────────────────
 
-function buildBlock(node: JSONContent, opts: DocxExportOptions): any[] | null {
+type DocxBlock = Paragraph | Table;
+type OrderedLists = Array<INumberingOptions['config'][number]>;
+
+function buildBlock(node: JSONContent, lists: OrderedLists, level = 0): DocxBlock[] {
   switch (node.type) {
     case 'paragraph':
       return [new Paragraph({ children: buildInlineChildren(node.content ?? []) })];
     case 'heading': {
       const level = (node.attrs as any)?.level ?? 1;
       const headingLevel =
-        level === 1 ? HeadingLevel.HEADING_1 :
-        level === 2 ? HeadingLevel.HEADING_2 :
-        level === 3 ? HeadingLevel.HEADING_3 :
-        level === 4 ? HeadingLevel.HEADING_4 :
-        level === 5 ? HeadingLevel.HEADING_5 :
-        HeadingLevel.HEADING_6;
-      return [new Paragraph({ heading: headingLevel, children: buildInlineChildren(node.content ?? []) })];
+        level === 1
+          ? HeadingLevel.HEADING_1
+          : level === 2
+            ? HeadingLevel.HEADING_2
+            : level === 3
+              ? HeadingLevel.HEADING_3
+              : level === 4
+                ? HeadingLevel.HEADING_4
+                : level === 5
+                  ? HeadingLevel.HEADING_5
+                  : HeadingLevel.HEADING_6;
+      return [
+        new Paragraph({ heading: headingLevel, children: buildInlineChildren(node.content ?? []) }),
+      ];
     }
     case 'blockquote': {
-      const inner: any[] = [];
-      for (const c of node.content ?? []) {
-        const built = buildBlock(c, opts);
-        if (built) inner.push(...built);
-      }
+      const inner = (node.content ?? []).flatMap((c) => buildBlock(c, lists, level));
       return inner.map((p) =>
         p instanceof Paragraph
           ? new Paragraph({
@@ -126,43 +141,46 @@ function buildBlock(node: JSONContent, opts: DocxExportOptions): any[] | null {
       const language = (node.attrs as any)?.language ?? null;
       const text = collectText(node);
       if (language === 'mermaid') {
-        return [new Paragraph({
-          children: [new TextRun({
-            text: `[Mermaid 图表 — 在 sharkmd 中查看完整渲染]\n${text}`,
-            font: 'Consolas',
-            size: 18,
-            color: '6B7280',
-          })],
-          shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F3F4F6' },
-          border: { ...borderAround('D1D5DB') },
-        })];
+        return [
+          new Paragraph({
+            children: [
+              new TextRun({
+                text: `[Mermaid 图表 — 在 sharkmd 中查看完整渲染]\n${text}`,
+                font: 'Consolas',
+                size: 18,
+                color: '6B7280',
+              }),
+            ],
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F3F4F6' },
+            border: { ...borderAround('D1D5DB') },
+          }),
+        ];
       }
-      return [new Paragraph({
-        children: text.split('\n').flatMap((line, i) => i === 0
-          ? [new TextRun({ text: line, font: 'Consolas', size: 20 })]
-          : [new TextRun({ break: 1, text: line, font: 'Consolas', size: 20 })]),
-        shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F6F8FA' },
-        border: { ...borderAround('E5E7EB') },
-      })];
+      return [
+        new Paragraph({
+          children: text
+            .split('\n')
+            .flatMap((line, i) =>
+              i === 0
+                ? [new TextRun({ text: line, font: 'Consolas', size: 20 })]
+                : [new TextRun({ break: 1, text: line, font: 'Consolas', size: 20 })],
+            ),
+          shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F6F8FA' },
+          border: { ...borderAround('E5E7EB') },
+        }),
+      ];
     }
     case 'bulletList':
-    case 'orderedList': {
-      const tag = node.type === 'bulletList' ? 'bullet' : 'number';
-      const out: Paragraph[] = [];
-      for (const item of node.content ?? []) {
-        if (item.type === 'listItem') {
-          out.push(...buildListItemChildren(item, tag, opts));
-        } else if (item.type === 'taskItem') {
-          out.push(buildTaskItemParagraph(item, tag, opts));
-        }
-      }
-      return out;
-    }
+    case 'orderedList':
+    case 'taskList':
+      return buildList(node, lists, level);
     case 'horizontalRule':
-      return [new Paragraph({
-        children: [new TextRun({ text: '' })],
-        border: { bottom: { color: '9CA3AF', space: 1, style: BorderStyle.SINGLE, size: 6 } },
-      })];
+      return [
+        new Paragraph({
+          children: [new TextRun({ text: '' })],
+          border: { bottom: { color: '9CA3AF', space: 1, style: BorderStyle.SINGLE, size: 6 } },
+        }),
+      ];
     case 'image': {
       const src = (node.attrs as any)?.src ?? '';
       const alt = (node.attrs as any)?.alt ?? '';
@@ -170,78 +188,93 @@ function buildBlock(node: JSONContent, opts: DocxExportOptions): any[] | null {
     }
     case 'mathDisplay': {
       const latex = (node.attrs as any)?.latex ?? '';
-      return [new Paragraph({
-        alignment: AlignmentType.CENTER,
-        children: [new TextRun({
-          text: `$$${latex}$$`,
-          italics: true,
-          font: 'Cambria Math',
-          color: '1F2937',
-        })],
-        shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F9FAFB' },
-      })];
+      return [
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          children: [
+            new TextRun({
+              text: `$$${latex}$$`,
+              italics: true,
+              font: 'Cambria Math',
+              color: '1F2937',
+            }),
+          ],
+          shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F9FAFB' },
+        }),
+      ];
     }
     case 'table':
-      return [buildTable(node)];
-    case 'taskList': {
-      const out: Paragraph[] = [];
-      for (const item of node.content ?? []) {
-        if (item.type === 'taskItem') {
-          out.push(buildTaskItemParagraph(item, 'bullet', opts));
-        }
-      }
-      return out;
-    }
+      return [buildTable(node, lists)];
     default:
-      return null;
+      return [];
   }
 }
 
-function buildListItemChildren(item: JSONContent, tag: 'bullet' | 'number', opts: DocxExportOptions): Paragraph[] {
-  const out: Paragraph[] = [];
-  for (const c of item.content ?? []) {
-    if (c.type === 'paragraph') {
-      out.push(new Paragraph({
-        children: buildInlineChildren(c.content ?? []),
-        numbering: { reference: tag === 'bullet' ? 'sharkmd-bullet' : 'sharkmd-number', level: 0 },
-      }));
-    } else {
-      const built = buildBlock(c, opts);
-      if (built) out.push(...built);
+const LIST_LEVELS = 9;
+const LIST_INDENT = convertInchesToTwip(0.5);
+const LIST_HANGING = convertInchesToTwip(0.25);
+
+function registerOrderedList(node: JSONContent, lists: OrderedLists, level: number) {
+  const raw = Number(node.attrs?.start ?? node.attrs?.order ?? 1);
+  const start = Number.isSafeInteger(raw) && raw >= 0 ? raw : 1;
+  // WPS 会把共用同一定义的嵌套列表连续计数，因此每组使用独立定义。
+  const reference = `sharkmd-decimal-${lists.length}`;
+  lists.push({
+    reference,
+    levels: Array.from({ length: level + 1 }, (_, index) => ({
+      level: index,
+      start: index === level ? start : 1,
+      format: LevelFormat.DECIMAL,
+      text: `%${index + 1}.`,
+      alignment: AlignmentType.LEFT,
+      style: { paragraph: { indent: { left: LIST_INDENT * (index + 1), hanging: LIST_HANGING } } },
+    })),
+  });
+  return { reference, level };
+}
+
+function buildList(node: JSONContent, lists: OrderedLists, level: number): DocxBlock[] {
+  const numbering =
+    node.type === 'orderedList' ? registerOrderedList(node, lists, level) : undefined;
+  const left = LIST_INDENT * (level + 1);
+  const out: DocxBlock[] = [];
+  for (const item of node.content ?? []) {
+    if (item.type !== 'listItem' && item.type !== 'taskItem') continue;
+    const task = item.type === 'taskItem' || typeof item.attrs?.checked === 'boolean';
+    const blocks = item.content ?? [];
+    const first = blocks[0]?.type === 'paragraph' ? blocks[0] : undefined;
+    const children = buildInlineChildren(first?.content ?? []);
+    if (task) {
+      children.unshift(
+        new TextRun({
+          text: item.attrs?.checked ? '☑ ' : '☐ ',
+          font: 'Segoe UI Symbol',
+          bold: true,
+        }),
+      );
+    }
+    const marker = numbering
+      ? { numbering }
+      : task
+        ? { indent: { left, hanging: LIST_HANGING } }
+        : { bullet: { level } };
+    out.push(new Paragraph({ children, ...marker }));
+
+    // 只有首段带标记，续段对齐正文。Word 最多支持九级列表。
+    for (const block of blocks.slice(first ? 1 : 0)) {
+      if (block.type === 'paragraph') {
+        out.push(
+          new Paragraph({ children: buildInlineChildren(block.content ?? []), indent: { left } }),
+        );
+      } else {
+        out.push(...buildBlock(block, lists, Math.min(level + 1, LIST_LEVELS - 1)));
+      }
     }
   }
   return out;
 }
 
-function buildTaskItemParagraph(item: JSONContent, tag: 'bullet' | 'number', opts: DocxExportOptions): Paragraph {
-  const checked = (item.attrs as any)?.checked;
-  // ☐ U+2610 / ☑ U+2611 — Segoe UI Symbol font renders in Word & WPS.
-  const box = new TextRun({
-    text: checked ? '☑ ' : '☐ ',
-    font: 'Segoe UI Symbol',
-    bold: true,
-  });
-  // First paragraph's text follows the checkbox; subsequent paragraphs are indented.
-  const out: Paragraph[] = [];
-  for (let i = 0; i < (item.content ?? []).length; i++) {
-    const c = item.content![i];
-    if (c.type === 'paragraph') {
-      const children = i === 0
-        ? [box, ...buildInlineChildren(c.content ?? [])]
-        : buildInlineChildren(c.content ?? []);
-      out.push(new Paragraph({
-        children,
-        numbering: { reference: tag === 'bullet' ? 'sharkmd-bullet' : 'sharkmd-number', level: 0 },
-      }));
-    } else {
-      const built = buildBlock(c, opts);
-      if (built) out.push(...built);
-    }
-  }
-  return out[0] ?? new Paragraph({ children: [box] });
-}
-
-function buildTable(node: JSONContent): Table {
+function buildTable(node: JSONContent, lists: OrderedLists): Table {
   const widths = inferColumnWidths(node);
   const rows: TableRow[] = [];
   for (const row of node.content ?? []) {
@@ -249,18 +282,16 @@ function buildTable(node: JSONContent): Table {
     const cells: TableCell[] = [];
     for (const cell of row.content ?? []) {
       const isHeader = cell.type === 'tableHeader';
-      const inner: Paragraph[] = [];
-      for (const c of cell.content ?? []) {
-        const built = buildBlock(c, { title: '', theme: 'github-light' });
-        if (built) inner.push(...built);
-      }
-      cells.push(new TableCell({
-        children: inner.length ? inner : [new Paragraph({ children: [new TextRun('')] })],
-        shading: isHeader
-          ? { type: ShadingType.CLEAR, color: 'auto', fill: 'F3F4F6' }
-          : undefined,
-        width: { size: widths[cells.length] ?? 2000, type: WidthType.DXA },
-      }));
+      const inner = (cell.content ?? []).flatMap((c) => buildBlock(c, lists));
+      cells.push(
+        new TableCell({
+          children: inner.length ? inner : [new Paragraph({ children: [new TextRun('')] })],
+          shading: isHeader
+            ? { type: ShadingType.CLEAR, color: 'auto', fill: 'F3F4F6' }
+            : undefined,
+          width: { size: widths[cells.length] ?? 2000, type: WidthType.DXA },
+        }),
+      );
     }
     rows.push(new TableRow({ children: cells, tableHeader: rows.length === 0 }));
   }
@@ -268,12 +299,12 @@ function buildTable(node: JSONContent): Table {
     rows,
     width: { size: 100, type: WidthType.PERCENTAGE },
     borders: {
-      top:    { style: BorderStyle.SINGLE, size: 4, color: 'D1D5DB' },
+      top: { style: BorderStyle.SINGLE, size: 4, color: 'D1D5DB' },
       bottom: { style: BorderStyle.SINGLE, size: 4, color: 'D1D5DB' },
-      left:   { style: BorderStyle.SINGLE, size: 4, color: 'D1D5DB' },
-      right:  { style: BorderStyle.SINGLE, size: 4, color: 'D1D5DB' },
+      left: { style: BorderStyle.SINGLE, size: 4, color: 'D1D5DB' },
+      right: { style: BorderStyle.SINGLE, size: 4, color: 'D1D5DB' },
       insideHorizontal: { style: BorderStyle.SINGLE, size: 4, color: 'E5E7EB' },
-      insideVertical:   { style: BorderStyle.SINGLE, size: 4, color: 'E5E7EB' },
+      insideVertical: { style: BorderStyle.SINGLE, size: 4, color: 'E5E7EB' },
     },
   });
 }
@@ -283,18 +314,22 @@ function inferColumnWidths(tableNode: JSONContent): number[] {
   const n = firstRow?.content?.length ?? 1;
   const total = 9000;
   const each = Math.floor(total / n);
-  return Array.from({ length: n }, (_, i) => i === n - 1 ? total - each * (n - 1) : each);
+  return Array.from({ length: n }, (_, i) => (i === n - 1 ? total - each * (n - 1) : each));
 }
 
 function imageFallbackParagraph(src: string, alt: string): Paragraph[] {
-  return [new Paragraph({
-    children: [new TextRun({
-      text: `[图片: ${alt || src || '无描述'}]`,
-      italics: true,
-      color: '6B7280',
-    })],
-    alignment: AlignmentType.CENTER,
-  })];
+  return [
+    new Paragraph({
+      children: [
+        new TextRun({
+          text: `[图片: ${alt || src || '无描述'}]`,
+          italics: true,
+          color: '6B7280',
+        }),
+      ],
+      alignment: AlignmentType.CENTER,
+    }),
+  ];
 }
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -310,12 +345,14 @@ function buildInlineChildren(content: JSONContent[]): TextRun[] {
       out.push(new TextRun({ break: 1 }));
     } else if (node.type === 'mathInline') {
       const latex = (node.attrs as any)?.latex ?? '';
-      out.push(new TextRun({
-        text: `$${latex}$`,
-        italics: true,
-        font: 'Cambria Math',
-        color: '1F2937',
-      }));
+      out.push(
+        new TextRun({
+          text: `$${latex}$`,
+          italics: true,
+          font: 'Cambria Math',
+          color: '1F2937',
+        }),
+      );
     } else if (node.type === 'image') {
       const alt = (node.attrs as any)?.alt ?? 'image';
       out.push(new TextRun({ text: `[图片: ${alt}]`, italics: true, color: '6B7280' }));
@@ -331,9 +368,15 @@ function buildTextRun(node: JSONContent): TextRun {
   const props: Record<string, any> = { text };
   for (const m of marks) {
     switch (m.type) {
-      case 'bold':   props.bold = true; break;
-      case 'italic': props.italics = true; break;
-      case 'strike': props.strike = true; break;
+      case 'bold':
+        props.bold = true;
+        break;
+      case 'italic':
+        props.italics = true;
+        break;
+      case 'strike':
+        props.strike = true;
+        break;
       case 'code':
         props.font = 'Consolas';
         props.size = 20;
@@ -360,10 +403,10 @@ function collectText(node: JSONContent): string {
 
 function borderAround(color: string) {
   return {
-    top:    { style: BorderStyle.SINGLE, size: 4, color },
+    top: { style: BorderStyle.SINGLE, size: 4, color },
     bottom: { style: BorderStyle.SINGLE, size: 4, color },
-    left:   { style: BorderStyle.SINGLE, size: 4, color },
-    right:  { style: BorderStyle.SINGLE, size: 4, color },
+    left: { style: BorderStyle.SINGLE, size: 4, color },
+    right: { style: BorderStyle.SINGLE, size: 4, color },
   };
 }
 
