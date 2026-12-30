@@ -56,6 +56,32 @@ async function openEditor(page: Page, startup: boolean | 'home' = false) {
   return errors;
 }
 
+test.describe('首启时打开外部文档', () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test('本地存储可读但写满时，选择「仅本地使用」后仍能编辑', async ({ page }) => {
+    await page.addInitScript(() => {
+      const setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (this === localStorage) throw new DOMException('存储空间已满', 'QuotaExceededError');
+        setItem.call(this, key, value);
+      };
+    });
+    const errors = await openEditor(page, true);
+    const dialog = page.getByRole('dialog', { name: '隐私设置' });
+    await dialog.getByRole('button', { name: '仅本地使用' }).click();
+    await expect(dialog).toBeHidden();
+    expect(await page.evaluate(() => localStorage.getItem('sharkmd.telemetry.consent'))).toBeNull();
+
+    const heading = page.locator('.ProseMirror h1');
+    await heading.click();
+    await page.keyboard.press('End');
+    await page.keyboard.insertText('已编辑');
+    await expect(heading).toHaveText('外部文档已编辑');
+    expect(errors).toEqual([]);
+  });
+});
+
 test('首页操作、切换主题和工作目录，窄窗口下工具栏可用', async ({ page }) => {
   const errors = await openEditor(page, 'home');
   await expect(page.locator('.welcome')).toBeVisible();

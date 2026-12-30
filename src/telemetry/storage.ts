@@ -14,7 +14,7 @@ export const DEFAULT_MAX_QUEUE = 200;
 const KEY_PREFIX = 'sharkmd.telemetry.';
 const CONSENT_VALUES: readonly ConsentState[] = ['unknown', 'opted_in', 'opted_out'];
 
-type MinimalStorage = Pick<Storage, 'getItem' | 'setItem'>;
+type MinimalStorage = Pick<Storage, 'getItem' | 'setItem'> & Partial<Pick<Storage, 'removeItem'>>;
 
 /** 单测与无 WebView 环境使用；进程内有效。 */
 export function createMemoryStorage(): TelemetryStorage {
@@ -46,11 +46,21 @@ function readJson(backing: MinimalStorage, key: string): unknown {
   }
 }
 
-function writeJson(backing: MinimalStorage, key: string, value: unknown): void {
+function writeJson(backing: MinimalStorage, key: string, value: unknown): boolean {
   try {
     backing.setItem(KEY_PREFIX + key, JSON.stringify(value));
+    return true;
   } catch {
-    // 存储不可用（隐私模式 / 配额满）时降级为不持久化，不影响编辑功能。
+    return false;
+  }
+}
+
+/** 配额用尽时仍可能允许删除，避免下次启动沿用已撤回的授权或旧队列。 */
+function removeStored(backing: MinimalStorage, key: string): void {
+  try {
+    backing.removeItem?.(KEY_PREFIX + key);
+  } catch {
+    // 存储完全只读时，本次运行仍以用户的新选择为准。
   }
 }
 
@@ -69,6 +79,9 @@ export function createLocalStorageStorage(backing?: MinimalStorage): TelemetrySt
   }
   if (!resolved) return createMemoryStorage();
   const store: MinimalStorage = resolved;
+  // 仅在写入失败时保留内存副本；写入恢复后继续读取其他窗口的变更。
+  let pendingConsent: ConsentState | undefined;
+  let pendingQueue: TelemetryEvent[] | undefined;
 
   return {
     readInstallId: () => {
@@ -77,17 +90,25 @@ export function createLocalStorageStorage(backing?: MinimalStorage): TelemetrySt
     },
     writeInstallId: (value) => writeJson(store, 'installId', value),
     readConsent: () => {
+      if (pendingConsent !== undefined) return pendingConsent;
       const value = readJson(store, 'consent');
       return typeof value === 'string' && (CONSENT_VALUES as readonly string[]).includes(value)
         ? (value as ConsentState)
         : 'unknown';
     },
-    writeConsent: (value) => writeJson(store, 'consent', value),
+    writeConsent: (value) => {
+      pendingConsent = writeJson(store, 'consent', value) ? undefined : value;
+      if (pendingConsent === 'opted_out') removeStored(store, 'consent');
+    },
     readQueue: () => {
+      if (pendingQueue) return pendingQueue.slice();
       const value = readJson(store, 'queue');
       if (!Array.isArray(value)) return [];
       return value.filter(isTelemetryEvent);
     },
-    writeQueue: (events) => writeJson(store, 'queue', events),
+    writeQueue: (events) => {
+      pendingQueue = writeJson(store, 'queue', events) ? undefined : events.slice();
+      if (pendingQueue?.length === 0) removeStored(store, 'queue');
+    },
   };
 }

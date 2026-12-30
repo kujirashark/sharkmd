@@ -40,6 +40,19 @@ function makeClient() {
   return { client, storage, transport, sent };
 }
 
+function makeBacking() {
+  const values = new Map<string, string>();
+  return {
+    full: false,
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem(key: string, value: string) {
+      if (this.full) throw new DOMException('存储空间已满', 'QuotaExceededError');
+      values.set(key, value);
+    },
+    removeItem: (key: string) => values.delete(key),
+  };
+}
+
 describe('telemetry client — 隐私与开关（FR-10 / EX-12）', () => {
   it('首次启动未明示同意时，track 与 flush 均不出网、不入队', async () => {
     const { client, storage, transport } = makeClient();
@@ -252,19 +265,65 @@ describe('telemetry — 匿名 ID 与持久化', () => {
     expect(JSON.stringify(sent[0])).not.toContain(before);
   });
 
+  it('存储写满时仅在本次运行记住首启选择，恢复写入后重新以磁盘为准', () => {
+    const backing = makeBacking();
+    backing.full = true;
+    const storage = createLocalStorageStorage(backing);
+    storage.writeConsent('opted_out');
+    expect(storage.readConsent()).toBe('opted_out');
+    const next = createLocalStorageStorage(backing);
+    expect(next.readConsent()).toBe('unknown');
+
+    backing.full = false;
+    storage.writeConsent('opted_in');
+    expect(next.readConsent()).toBe('opted_in');
+    next.writeConsent('opted_out');
+    expect(storage.readConsent()).toBe('opted_out');
+  });
+
+  it.each([true, false])(
+    '撤回同意立即生效，允许删除时清除旧授权和队列（可删除：%s）',
+    async (canDelete) => {
+      const backing = makeBacking();
+      const storage = createLocalStorageStorage(backing);
+      const { transport } = captureTransport();
+      const client = new TelemetryClient({
+        storage,
+        platform: 'windows',
+        version: '0.5.0',
+        endpoint: 'https://telemetry.example.com/events',
+        transport,
+      });
+      client.setConsent('opted_in');
+      client.track('app_installed');
+      expect(storage.readQueue()).toHaveLength(1);
+      backing.full = true;
+      if (!canDelete) {
+        backing.removeItem = () => {
+          throw new DOMException('存储只读', 'SecurityError');
+        };
+      }
+      client.setConsent('opted_out');
+      expect(client.consent).toBe('opted_out');
+      client.track('app_active');
+      expect(storage.readQueue()).toEqual([]);
+      expect(await client.flush()).toBe(false);
+      expect(transport.send).not.toHaveBeenCalled();
+      if (canDelete) {
+        const next = createLocalStorageStorage(backing);
+        expect(next.readConsent()).toBe('unknown');
+        expect(next.readQueue()).toEqual([]);
+      }
+    },
+  );
+
   it('损坏的本地队列与非法事件不会被读出上报', () => {
-    const map = new Map<string, string>();
-    const backing = {
-      getItem: (key: string) => map.get(key) ?? null,
-      setItem: (key: string, value: string) => {
-        map.set(key, value);
-      },
-    };
-    map.set('sharkmd.telemetry.queue', 'not-json');
+    const backing = makeBacking();
+    backing.setItem('sharkmd.telemetry.queue', 'not-json');
     const storage = createLocalStorageStorage(backing);
     expect(storage.readQueue()).toEqual([]);
 
-    map.set(
+    backing.setItem(
       'sharkmd.telemetry.queue',
       JSON.stringify([
         { name: 'app_active', at: 1, fields: { dayIndex: 1 } },
