@@ -188,6 +188,48 @@ test('Ctrl+D 追加匹配后能连续改名，Esc 恢复单个光标', async ({ 
   expect(errors).toEqual([]);
 });
 
+test('Alt 单击追加光标，Alt 拖选按列替换多行', async ({ page }) => {
+  const errors = await openEditor(page);
+  const paragraphs = page.locator('.ProseMirror p');
+  await paragraphs.first().click();
+  await page.keyboard.press('End');
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press('Enter');
+    await page.keyboard.insertText('12345');
+  }
+  const point = (row: number, column: number) =>
+    paragraphs.nth(row).evaluate((el, offset) => {
+      const range = document.createRange();
+      range.setStart(el.firstChild!, offset);
+      range.collapse(true);
+      const rect = range.getBoundingClientRect();
+      return { x: rect.left, y: rect.top + rect.height / 2 };
+    }, column);
+  const from = await point(1, 1);
+  const to = await point(3, 4);
+  await page.mouse.click(from.x, from.y);
+  await page.keyboard.down('Alt');
+  await page.mouse.click(to.x, to.y);
+  await page.keyboard.up('Alt');
+  await expect(page.locator('.multi-cursor-caret')).toHaveCount(1);
+  // 一次插入整段文字，撤销这次编辑时两个插入点应同时恢复。
+  await page.keyboard.insertText('ab');
+  await expect(paragraphs).toHaveText(['Hello bold world.', '1ab2345', '12345', '1234ab5']);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+z');
+  await expect(paragraphs).toHaveText(['Hello bold world.', '12345', '12345', '12345']);
+  await page.mouse.move(from.x, from.y);
+  await page.keyboard.down('Alt');
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+  await expect(page.locator('.column-selection')).toHaveText(['234', '234', '234']);
+  await page.keyboard.type('ok');
+  await expect(paragraphs).toHaveText(['Hello bold world.', '1ok5', '1ok5', '1ok5']);
+  expect(errors).toEqual([]);
+});
+
 test('粘贴 Markdown 表格后保留上文，代码块粘贴保持原文', async ({ page }) => {
   const errors = await openEditor(page);
   const editor = page.locator('.ProseMirror');

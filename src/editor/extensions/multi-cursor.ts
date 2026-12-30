@@ -1,9 +1,10 @@
 import { Extension } from '@tiptap/core';
+import { closeHistory } from '@tiptap/pm/history';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey, Selection, SelectionRange, TextSelection } from '@tiptap/pm/state';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import type { Mappable } from '@tiptap/pm/transform';
-import type { EditorView } from '@tiptap/pm/view';
+import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import { syncTextSelection } from './markdown-keymap';
 
 export interface CursorRange {
@@ -87,6 +88,8 @@ export function setCursorRanges(tr: Transaction, ranges: CursorRange[]): boolean
   const resolved = merged.map(
     ({ from, to }) => new SelectionRange(tr.doc.resolve(from), tr.doc.resolve(to)),
   );
+  // 选取新的编辑范围时切断上一组输入，防止撤销多光标替换时连带删去刚写好的正文。
+  if (!tr.docChanged) closeHistory(tr);
   tr.setSelection(new MultiTextSelection(resolved));
   return true;
 }
@@ -148,6 +151,16 @@ function insertAtCursors(view: EditorView, text: string): boolean {
   return true;
 }
 
+function secondaryCaret(view: EditorView) {
+  const caret = view.dom.ownerDocument.createElement('span');
+  caret.className = 'multi-cursor-caret';
+  caret.setAttribute('aria-hidden', 'true');
+  // 光标不占排版宽度，避免它影响后续的鼠标命中位置。
+  caret.style.cssText =
+    'border-inline-start: 1px solid var(--accent); margin-inline-end: -1px; pointer-events: none';
+  return caret;
+}
+
 export const MultiCursor = Extension.create({
   name: 'multiCursor',
 
@@ -175,13 +188,14 @@ export const MultiCursor = Extension.create({
       clearCursors:
         () =>
         ({ state, tr }) => {
-          tr.setSelection(TextSelection.create(tr.doc, state.selection.from));
+          closeHistory(tr).setSelection(TextSelection.create(tr.doc, state.selection.from));
           return true;
         },
     };
   },
 
   addProseMirrorPlugins() {
+    const editor = this.editor;
     return [
       new Plugin<MultiCursorField>({
         key: fieldKey,
@@ -199,11 +213,25 @@ export const MultiCursor = Extension.create({
           },
         },
         props: {
+          decorations(state) {
+            const ranges = fieldKey.getState(state)?.ranges;
+            if (!ranges || ranges.length < 2) return DecorationSet.empty;
+            const marks: Decoration[] = [];
+            ranges.forEach(({ from, to }, index) => {
+              if (from !== to)
+                marks.push(Decoration.inline(from, to, { class: 'column-selection' }));
+              else if (index > 0)
+                marks.push(Decoration.widget(from, secondaryCaret, { key: 'caret' }));
+            });
+            return DecorationSet.create(state.doc, marks);
+          },
           handleDOMEvents: {
             mousedown(view, event) {
               if (!event.altKey || event.button !== 0) return false;
               const hit = view.posAtCoords({ left: event.clientX, top: event.clientY });
               if (!hit || !view.state.doc.resolve(hit.pos).parent.inlineContent) return false;
+              // 普通单击后紧接着 Alt 单击时，第一处光标可能仍只在原生选区中。
+              syncTextSelection(editor);
               const { selection, tr } = view.state;
               if (!(selection instanceof TextSelection)) return false;
               const ranges = readRanges(view.state);
