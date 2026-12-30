@@ -1,0 +1,59 @@
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import JSZip from 'jszip';
+import { parseMarkdown } from '../editor/bridge';
+import { exportToDocx } from './export-docx';
+import { exportToHTML } from './export-html';
+
+const samples = [
+  {
+    file: 'technical-proposal.md',
+    title: '技术方案',
+    expected: ['文档交付平台技术方案', 'flowchart', '实施计划'],
+  },
+  {
+    file: 'weekly-report.md',
+    title: '工作周报',
+    expected: ['2026 年第 52 周工作周报', '☑', '导出质量'],
+  },
+  {
+    file: 'paper.md',
+    title: '论文样例',
+    expected: ['本地文档交付工具的可用性研究样例', '$E=mc^2$', 'R ='],
+  },
+  {
+    file: 'table-heavy.md',
+    title: '表格型文档',
+    expected: ['项目接口字段说明', 'documentId', '长文本允许在单元格内换行'],
+  },
+] as const;
+
+async function readSample(file: string): Promise<{ markdown: string; path: string }> {
+  const path = resolve(process.cwd(), 'docs', 'samples', file);
+  return { markdown: await readFile(path, 'utf8'), path };
+}
+
+async function readDocumentXml(blob: Blob): Promise<string> {
+  const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+  return zip.file('word/document.xml')?.async('string') ?? '';
+}
+
+describe('四类正式文档样例的导出回归', () => {
+  for (const sample of samples) {
+    it(`${sample.title}可以生成结构完整的 DOCX 和 HTML`, async () => {
+      const { markdown, path } = await readSample(sample.file);
+      const doc = parseMarkdown(markdown);
+      const html = await exportToHTML(doc, { title: sample.title, basePath: path });
+      const xml = await readDocumentXml(await exportToDocx(doc, { title: sample.title }));
+
+      expect(html).toContain('<!DOCTYPE html>');
+      expect(html).toContain('<body');
+      expect(xml).toContain('<w:document');
+      expect(xml).toContain('<w:tbl>');
+      for (const text of sample.expected) {
+        expect(`${html}\n${xml}`).toContain(text);
+      }
+    });
+  }
+});
