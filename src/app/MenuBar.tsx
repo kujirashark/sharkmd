@@ -7,7 +7,6 @@ import { tauri, updateSettings } from '../tauri/client';
 import { Modal } from '../components/Modal';
 import type { DocumentAction } from './DocumentDialogs';
 import { Brand } from './Welcome';
-import { DonationCodes } from './DonationCodes';
 import { useThemeStore } from '../theme/store';
 import { useTabsStore } from '../tabs/store';
 import { exportToHTML, exportToPDF } from '../export/export-html';
@@ -34,6 +33,7 @@ export interface MenuBarProps {
   onToggleSpell: () => void;
   // Open the UpdaterPanel dialog (Help → Check for Updates…).
   onCheckUpdate: () => void;
+  onOpenPrivacy?: () => void;
 }
 
 interface MenuItem {
@@ -56,7 +56,7 @@ interface MenuDef {
 export function MenuBar({
   editor, onChooseDir, onOpenFile, activeId, onAction, onSave, onCloseTab,
   showSidebar, showOutline, onToggleSidebar, onToggleOutline, onOpenFind,
-  spellcheckEnabled, onToggleSpell, onCheckUpdate,
+  spellcheckEnabled, onToggleSpell, onCheckUpdate, onOpenPrivacy,
 }: MenuBarProps) {
   const { t } = useTranslation();
   const [openMenu, setOpenMenu] = useState<string | null>(null);
@@ -64,6 +64,7 @@ export function MenuBar({
   const setTheme = useThemeStore((s) => s.setTheme);
   const themeName = useThemeStore((s) => s.theme);
   const title = useTabsStore((s) => s.tabs.find((tab) => tab.id === activeId)?.title);
+  const activePath = useTabsStore((s) => s.tabs.find((tab) => tab.id === activeId)?.path);
   const baseName = title?.replace(/\.(?:md|markdown|mdown|mkd|mdx)$/i, '') || 'untitled';
   const nextTheme = themeName === 'dark' ? 'light' : 'dark';
   const ThemeIcon = nextTheme === 'dark' ? Moon : Sun;
@@ -153,7 +154,7 @@ export function MenuBar({
               filters: [{ name: 'PDF', extensions: ['pdf'] }],
             });
             if (!dest) return;
-            await exportToPDF(doc, { title: baseName, theme }, dest);
+            await exportToPDF(doc, { title: baseName, theme, basePath: activePath }, dest);
             window.alert(t('message.exportedTo', { dest }));
           } catch (e) {
             window.alert(t('message.exportPdfFailure', { error: String(e) }));
@@ -265,6 +266,7 @@ export function MenuBar({
         { id: 'help-check-update', label: t('menu.help.checkUpdate'), run: () => onCheckUpdate() },
         { id: 'help-sep', separator: true, label: '' },
         { id: 'help-about', label: t('menu.help.about'), run: () => setHelp('about') },
+        { id: 'help-privacy', label: t('menu.help.privacy'), run: () => onOpenPrivacy?.() },
         { id: 'help-shortcuts', label: t('menu.help.shortcuts'), run: () => setHelp('shortcuts') },
       ],
     },
@@ -321,8 +323,10 @@ export function MenuBar({
           <Brand />
           <p>{t('welcome.subtitle')}</p>
           <p>{t('menu.help.aboutAuthor')}</p>
-          <DonationCodes />
           <small>v{typeof __APP_VERSION__ === 'undefined' ? 'dev' : __APP_VERSION__} · Tauri 2 · MIT License</small>
+          {onOpenPrivacy && <button className="text-button about-privacy" onClick={() => { setHelp(null); onOpenPrivacy(); }}>
+            {t('menu.help.privacy')}
+          </button>}
         </div> : <div className="shortcuts">
           {t('menu.shortcutsBody').split('\n').map((row) => {
             const [keys, label] = row.split(' = ');

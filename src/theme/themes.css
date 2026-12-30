@@ -44,6 +44,7 @@
 .shortcuts button { float: right; margin-top: 14px; }
 .about { text-align: center; padding: 12px; }
 .about small { color: var(--muted); }
+.about-privacy { margin-top: 16px; }
 
 /* 工作区导航与文件树 */
 .sidebar {

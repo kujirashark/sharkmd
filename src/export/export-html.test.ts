@@ -12,4 +12,16 @@ describe('HTML 和 PDF 共用的正文渲染', () => {
     expect(page.querySelector('ol')?.start).toBe(5);
     expect(page.querySelector('th')?.textContent).toBe('列名');
   });
+
+  it('为打印版 PDF 注入分页样式和源文件图片基准路径', async () => {
+    const html = await exportToHTML(parseMarkdown('# 标题\n\n```ts\nconst value = 1;\n```'), {
+      title: '示例',
+      basePath: 'C:\\docs\\report.md',
+      print: true,
+    });
+    expect(html).toContain('@page { size: A4;');
+    expect(html).toContain('class="pdf-document"');
+    expect(html).toContain('<base href="file:///C:/docs/">');
+    expect(html).toContain('break-inside: avoid');
+  });
 });

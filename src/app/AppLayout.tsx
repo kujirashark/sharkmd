@@ -23,6 +23,8 @@ import type { SearchPanelHandle } from '../sidebar/SearchPanel';
 import type { Misspell } from '../editor/extensions/spell-check/scan';
 import { subscribeMisspellings, type SpellCheckStorage } from '../editor/extensions/spell-check';
 import { UpdaterPanel } from '../settings/UpdaterPanel';
+import { PrivacyDialog } from '../settings/PrivacyDialog';
+import { telemetry } from '../telemetry/runtime';
 
 export function AppLayout() {
   const { t } = useTranslation();
@@ -44,7 +46,17 @@ export function AppLayout() {
   const searchPanelRef = useRef<SearchPanelHandle>(null);
   const [misspellings, setMisspellings] = useState<Misspell[]>([]);
   const [showUpdater, setShowUpdater] = useState(false);
+  const [privacyRequired] = useState(() => telemetry.consent === 'unknown');
+  const [showPrivacy, setShowPrivacy] = useState(() => telemetry.consent === 'unknown');
   const headings = useMemo(() => active ? extractHeadings(active.content) : [], [active]);
+
+  const closePrivacy = useCallback(() => {
+    if (telemetry.consent !== 'unknown') setShowPrivacy(false);
+  }, []);
+
+  useEffect(() => {
+    if (telemetry.consent === 'opted_in') telemetry.track('app_active', { dayIndex: 0 });
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -188,6 +200,7 @@ export function AppLayout() {
           void updateSettings({ spellcheckEnabled: !spellcheckEnabled });
         }}
         onCheckUpdate={() => setShowUpdater(true)}
+        onOpenPrivacy={() => setShowPrivacy(true)}
       />
       <div className="main">
         {showSidebar && (
@@ -230,6 +243,11 @@ export function AppLayout() {
       {action && <DocumentDialogs action={action} directory={directory} editor={editor}
         onClose={() => setAction(null)} onCreate={createFile} />}
       <UpdaterPanel open={showUpdater} onClose={() => setShowUpdater(false)} />
+      <PrivacyDialog
+        open={showPrivacy}
+        required={privacyRequired && telemetry.consent === 'unknown'}
+        onClose={closePrivacy}
+      />
     </div>
   );
 }

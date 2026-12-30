@@ -1,0 +1,14 @@
+.privacy-dialog { max-width: 500px; }
+.privacy-dialog p { margin: 0 0 12px; }
+.privacy-dialog ul { margin: 0 0 16px; padding-left: 21px; color: var(--muted); }
+.privacy-dialog li + li { margin-top: 7px; }
+.privacy-status { color: var(--accent); font-weight: 600; }
+.privacy-reset-row { display: flex; align-items: center; gap: 10px; margin: 4px 0 18px; }
+.privacy-reset { padding: 5px 10px; font-size: 12px; }
+.privacy-reset-done { color: var(--success); font-size: 12px; }
+.privacy-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+.privacy-primary { background: var(--accent); color: var(--bg); }
+.privacy-primary:hover { background: var(--accent-hover); color: var(--bg); }
+.privacy-secondary { background: var(--surface-bg); border: 1px solid var(--line); }
+.privacy-close { display: block; margin: 12px 0 0 auto; color: var(--muted); font-size: 12px; }
+.privacy-close:hover { color: var(--fg); }
