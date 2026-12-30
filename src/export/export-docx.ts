@@ -148,35 +148,24 @@ function buildBlock(node: JSONContent, lists: OrderedLists, level = 0): DocxBloc
     case 'blockquote':
       return (node.content ?? []).flatMap((c) => buildBlock(c, lists, level)).map(quoteBlock);
     case 'codeBlock': {
-      const language = (node.attrs as any)?.language ?? null;
-      const text = collectText(node);
-      if (language === 'mermaid') {
-        return [
-          {
-            children: [
-              new TextRun({
-                text: `[Mermaid 图表 — 在 sharkmd 中查看完整渲染]\n${text}`,
-                font: 'Consolas',
-                size: 18,
-                color: '6B7280',
-              }),
-            ],
-            shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F3F4F6' },
-            border: { ...borderAround('D1D5DB') },
-          },
-        ];
-      }
+      const mermaid = node.attrs?.language === 'mermaid';
+      const lines = collectText(node).split(/\r\n?|\n/);
+      if (mermaid) lines.unshift('[Mermaid 图表 — 在 sharkmd 中查看完整渲染]');
       return [
         {
-          children: text
-            .split('\n')
-            .flatMap((line, i) =>
-              i === 0
-                ? [new TextRun({ text: line, font: 'Consolas', size: 20 })]
-                : [new TextRun({ break: 1, text: line, font: 'Consolas', size: 20 })],
-            ),
-          shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F6F8FA' },
-          border: { ...borderAround('E5E7EB') },
+          // Word 会把文本里的换行符当作空格，必须显式写入 w:br。
+          children: lines.map(
+            (text, i) =>
+              new TextRun({
+                text,
+                break: i === 0 ? undefined : 1,
+                font: 'Consolas',
+                size: mermaid ? 18 : 20,
+                color: mermaid ? '6B7280' : undefined,
+              }),
+          ),
+          shading: { type: ShadingType.CLEAR, color: 'auto', fill: mermaid ? 'F3F4F6' : 'F6F8FA' },
+          border: borderAround(mermaid ? 'D1D5DB' : 'E5E7EB'),
         },
       ];
     }

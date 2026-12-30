@@ -68,4 +68,18 @@ describe('四类正式文档样例的导出回归', () => {
       }
     });
   }
+
+  it('技术方案中的 Mermaid 提示和各行源码之间使用 Word 换行符', async () => {
+    const { markdown } = await readSample('technical-proposal.md');
+    const doc = parseMarkdown(markdown);
+    const xml = await readDocumentXml(await exportToDocx(doc, { title: '技术方案' }));
+    const document = new DOMParser().parseFromString(xml, 'application/xml');
+    const diagram = Array.from(document.getElementsByTagName('w:p')).find((p) =>
+      p.textContent?.startsWith('[Mermaid'),
+    );
+    const source = markdown.split('```mermaid')[1].split('```')[0].trim().split(/\r?\n/);
+    expect(diagram?.getElementsByTagName('w:br')).toHaveLength(source.length);
+    const lines = Array.from(diagram!.getElementsByTagName('w:t'), (el) => el.textContent);
+    expect(lines.slice(1)).toEqual(source);
+  });
 });
