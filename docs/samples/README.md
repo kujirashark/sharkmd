@@ -1,6 +1,6 @@
 # 文档样例
 
-想先看导出效果？对照读书会周报的 [Markdown 原稿](./book-club.md) 和 [Word 成稿](./book-club.docx?raw=true)，试着在 Word 里改一格报名人数。
+[读书会周报 · Markdown 原稿](./book-club.md) → [下载 Word 成稿](https://raw.githubusercontent.com/kujirashark/sharkmd/master/docs/samples/book-club.docx)。这份文档由 sharkmd v0.4.3 导出，包含分级标题、加粗文字和可编辑表格。
 
 ## 导出回归样本
 
