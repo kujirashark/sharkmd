@@ -60,18 +60,23 @@ export const nodes = {
   taskList: {
     content: 'taskItem+',
     group: 'block',
-    parseDOM: [{ tag: 'ul[data-type="taskList"]' }],
+    // 任务节点需要先于通用的 ul、li 规则匹配。
+    parseDOM: [{ tag: 'ul[data-type="taskList"]', priority: 60 }],
     toDOM: () => ['ul', { 'data-type': 'taskList' }, 0] as const,
   },
   taskItem: {
     attrs: { checked: { default: false } },
     content: 'paragraph block*',
     defining: true,
-    parseDOM: [{
-      tag: 'li[data-type="taskItem"]',
-      getAttrs: (el: HTMLElement) => ({ checked: el.getAttribute('data-checked') === 'true' }),
-    }],
-    toDOM: (node: any) => ['li', { 'data-type': 'taskItem', 'data-checked': String(!!node.attrs.checked) }, 0] as const,
+    parseDOM: [
+      {
+        tag: 'li[data-type="taskItem"]',
+        priority: 60,
+        getAttrs: (el: HTMLElement) => ({ checked: el.getAttribute('data-checked') === 'true' }),
+      },
+    ],
+    toDOM: (node: any) =>
+      ['li', { 'data-type': 'taskItem', 'data-checked': String(!!node.attrs.checked) }, 0] as const,
   },
   // KaTeX math
   mathInline: {
@@ -79,23 +84,45 @@ export const nodes = {
     atom: true,
     group: 'inline',
     attrs: { latex: { default: '' } },
-    parseDOM: [{ tag: 'span.math-inline', getAttrs: (el: HTMLElement) => ({ latex: el.getAttribute('data-latex') ?? '' }) }],
-    toDOM: (node: any) => ['span', { class: 'math-inline', 'data-latex': node.attrs.latex }, 0] as const,
+    parseDOM: [
+      {
+        tag: 'span.math-inline',
+        getAttrs: (el: HTMLElement) => ({ latex: el.getAttribute('data-latex') ?? '' }),
+      },
+    ],
+    toDOM: (node: any) =>
+      ['span', { class: 'math-inline', 'data-latex': node.attrs.latex }] as const,
   },
   mathDisplay: {
     atom: true,
     group: 'block',
     attrs: { latex: { default: '' } },
-    parseDOM: [{ tag: 'div.math-display', getAttrs: (el: HTMLElement) => ({ latex: el.getAttribute('data-latex') ?? '' }) }],
-    toDOM: (node: any) => ['div', { class: 'math-display', 'data-latex': node.attrs.latex }, 0] as const,
+    parseDOM: [
+      {
+        tag: 'div.math-display',
+        getAttrs: (el: HTMLElement) => ({ latex: el.getAttribute('data-latex') ?? '' }),
+      },
+    ],
+    toDOM: (node: any) =>
+      ['div', { class: 'math-display', 'data-latex': node.attrs.latex }] as const,
   },
   image: {
     inline: true,
     attrs: { src: {}, alt: { default: null }, title: { default: null } },
     group: 'inline',
     draggable: true,
-    parseDOM: [{ tag: 'img[src]' }],
-    toDOM: (node: any) => ['img', { src: node.attrs.src, alt: node.attrs.alt }] as const,
+    parseDOM: [
+      {
+        tag: 'img[src]',
+        getAttrs: (el: HTMLElement) => ({
+          src: el.getAttribute('src'),
+          alt: el.getAttribute('alt'),
+          title: el.getAttribute('title'),
+        }),
+      },
+    ],
+    toDOM: (node: any) =>
+      ['img', { src: node.attrs.src, alt: node.attrs.alt, title: node.attrs.title }] as const,
   },
   table: {
     content: 'tableRow+',
