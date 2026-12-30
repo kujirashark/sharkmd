@@ -1,5 +1,6 @@
 import {
   Document,
+  ExternalHyperlink,
   Packer,
   Paragraph,
   TextRun,
@@ -11,6 +12,7 @@ import {
   LevelFormat,
   type INumberingOptions,
   type IParagraphOptions,
+  type ParagraphChild,
   WidthType,
   BorderStyle,
   UnderlineType,
@@ -333,16 +335,36 @@ function imageFallbackParagraph(src: string, alt: string): IParagraphOptions[] {
 // Inline children
 // ──────────────────────────────────────────────────────────────────────────
 
-function buildInlineChildren(content: JSONContent[]): TextRun[] {
-  const out: TextRun[] = [];
+function externalLink(node: JSONContent): string | undefined {
+  const href = node.marks?.find((m) => m.type === 'link')?.attrs?.href;
+  if (typeof href !== 'string' || !/^(https?:\/\/|mailto:)/i.test(href)) return;
+  try {
+    const url = new URL(href);
+    if (url.username || url.password || (url.protocol === 'mailto:' && !url.pathname)) return;
+    return url.href;
+  } catch {
+    return;
+  }
+}
+
+function buildInlineChildren(content: JSONContent[]): ParagraphChild[] {
+  const out: ParagraphChild[] = [];
+  let group: { link: string; children: ParagraphChild[] } | undefined;
   for (const node of content) {
+    // 加粗、斜体等会把一条链接拆成多个文本节点，Word 中仍应是一个可点击的范围。
+    const link = externalLink(node);
+    if (link !== group?.link) {
+      if (group) out.push(new ExternalHyperlink(group));
+      group = link ? { link, children: [] } : undefined;
+    }
+    const runs = group?.children ?? out;
     if (node.type === 'text') {
-      out.push(buildTextRun(node));
+      runs.push(buildTextRun(node, !!link));
     } else if (node.type === 'hardBreak') {
-      out.push(new TextRun({ break: 1 }));
+      runs.push(new TextRun({ break: 1 }));
     } else if (node.type === 'mathInline') {
       const latex = (node.attrs as any)?.latex ?? '';
-      out.push(
+      runs.push(
         new TextRun({
           text: `$${latex}$`,
           italics: true,
@@ -352,14 +374,15 @@ function buildInlineChildren(content: JSONContent[]): TextRun[] {
       );
     } else if (node.type === 'image') {
       const alt = (node.attrs as any)?.alt ?? 'image';
-      out.push(new TextRun({ text: `[图片: ${alt}]`, italics: true, color: '6B7280' }));
+      runs.push(new TextRun({ text: `[图片: ${alt}]`, italics: true, color: '6B7280' }));
     }
     // unknown → fall through silently
   }
+  if (group) out.push(new ExternalHyperlink(group));
   return out;
 }
 
-function buildTextRun(node: JSONContent): TextRun {
+function buildTextRun(node: JSONContent, linked: boolean): TextRun {
   const marks = node.marks ?? [];
   const text = node.text ?? '';
   const props: Record<string, any> = { text };
@@ -380,9 +403,9 @@ function buildTextRun(node: JSONContent): TextRun {
         props.shading = { type: ShadingType.CLEAR, color: 'auto', fill: 'F3F4F6' };
         break;
       case 'link':
+        if (!linked) break;
         props.color = '0563C1';
         props.underline = { type: UnderlineType.SINGLE, color: '0563C1' };
-        // Link URL is preserved in the run's text fallback (full hyperlink support is v3).
         break;
     }
   }
