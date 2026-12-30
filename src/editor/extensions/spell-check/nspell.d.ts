@@ -7,8 +7,8 @@ declare module 'nspell' {
     personal(dict: { aff: Uint8Array; dic: Uint8Array }): void;
   }
   interface Dictionary {
-    aff: Uint8Array;
-    dic: Uint8Array;
+    aff: string;
+    dic: string;
   }
   function nspell(dict: Dictionary | Dictionary[]): NspellInstance;
   export default nspell;
