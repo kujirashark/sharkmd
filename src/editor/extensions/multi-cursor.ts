@@ -1,203 +1,181 @@
 import { Extension } from '@tiptap/core';
-import type { CommandProps } from '@tiptap/core';
-import { Plugin, PluginKey, SelectionRange, TextSelection } from '@tiptap/pm/state';
-import type { EditorState as PMEditorState, Selection as PMSelection, Transaction } from '@tiptap/pm/state';
-import type { ResolvedPos, Node as PMNode } from '@tiptap/pm/model';
+import type { Node as PMNode } from '@tiptap/pm/model';
+import { Plugin, PluginKey, Selection, SelectionRange, TextSelection } from '@tiptap/pm/state';
+import type { EditorState, Transaction } from '@tiptap/pm/state';
 import type { Mappable } from '@tiptap/pm/transform';
+import type { EditorView } from '@tiptap/pm/view';
+import { syncTextSelection } from './markdown-keymap';
 
 export interface CursorRange {
   from: number;
   to: number;
 }
 
-// Augment TipTap's command typing so `editor.commands.selectNextOccurrence()`
-// (etc.) type-checks in tests and downstream consumers.
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
-    addCursor: {
-      addCursor: (pos: number) => ReturnType;
-    };
-    addCursorAtSelection: {
-      addCursorAtSelection: () => ReturnType;
-    };
-    selectNextOccurrence: {
-      selectNextOccurrence: () => ReturnType;
-    };
-    clearCursors: {
-      clearCursors: () => ReturnType;
-    };
+    addCursor: { addCursor: (pos: number) => ReturnType };
+    addCursorAtSelection: { addCursorAtSelection: () => ReturnType };
+    selectNextOccurrence: { selectNextOccurrence: () => ReturnType };
+    clearCursors: { clearCursors: () => ReturnType };
   }
 }
 
-/**
- * Per-editor state field holding the accumulated cursor ranges. Using a
- * PM state field (not TipTap's extension storage) gives us a fresh copy
- * per editor — extension storage is shared across editor instances when
- * the same `Extension` object is reused, which causes ranges to leak
- * between editors in tests (and potentially across tabs in production).
- */
+const MAX_RANGES = 100;
 interface MultiCursorField {
   ranges: CursorRange[];
 }
-
 const fieldKey = new PluginKey<MultiCursorField>('multiCursorRanges');
 
-/**
- * TextSelection subclass that supports multiple ranges. ProseMirror's
- * vanilla `TextSelection` only holds a single range; we need a custom
- * concrete class because the base `Selection` is abstract and doesn't
- * implement `eq()`. The view layer calls `state.selection.eq(...)` on
- * every state update.
- */
+// 浏览器只能显示一段原生选区。其余范围交由装饰绘制，避免把匹配之间的正文一并选中。
 class MultiTextSelection extends TextSelection {
-  readonly multiRanges: readonly SelectionRange[] = [];
-
-  constructor($anchor: ResolvedPos, $head: ResolvedPos, ranges: readonly SelectionRange[]) {
-    super($anchor, $head);
-    Object.defineProperty(this, 'multiRanges', { value: ranges, enumerable: true });
-    Object.defineProperty(this, 'ranges', { value: ranges, enumerable: true });
+  constructor(ranges: readonly SelectionRange[]) {
+    super(ranges[0].$from, ranges[0].$to);
+    this.ranges = ranges;
   }
 
-  eq(other: PMSelection): boolean {
-    if (!(other instanceof MultiTextSelection)) return false;
-    if (other.multiRanges.length !== this.multiRanges.length) return false;
-    for (let i = 0; i < this.multiRanges.length; i++) {
-      if (
-        other.multiRanges[i].$from.pos !== this.multiRanges[i].$from.pos ||
-        other.multiRanges[i].$to.pos !== this.multiRanges[i].$to.pos
-      ) {
-        return false;
-      }
+  eq(other: Selection): boolean {
+    return (
+      other instanceof MultiTextSelection &&
+      this.ranges.length === other.ranges.length &&
+      this.ranges.every(
+        (r, i) =>
+          r.$from.pos === other.ranges[i].$from.pos && r.$to.pos === other.ranges[i].$to.pos,
+      )
+    );
+  }
+
+  map(doc: PMNode, mapping: Mappable): Selection {
+    const mapped = this.ranges.map(
+      ({ $from, $to }) =>
+        new SelectionRange(doc.resolve(mapping.map($from.pos)), doc.resolve(mapping.map($to.pos))),
+    );
+    if (mapped.some((r) => !r.$from.parent.inlineContent || !r.$to.parent.inlineContent)) {
+      return super.map(doc, mapping);
     }
-    return true;
+    return new MultiTextSelection(mapped);
   }
 
-  map(doc: PMNode, mapping: Mappable): MultiTextSelection {
-    const mapped = this.multiRanges.map((r) => {
-      const $from = doc.resolve(mapping.map(r.$from.pos));
-      const $to = doc.resolve(mapping.map(r.$to.pos));
-      return new SelectionRange($from, $to);
-    });
-    const $anchor = doc.resolve(mapping.map(this.anchor));
-    const $head = doc.resolve(mapping.map(this.head));
-    return new MultiTextSelection($anchor, $head, mapped);
-  }
-
-  toJSON(): { type: string; ranges: Array<{ anchor: number; head: number }> } {
+  toJSON() {
     return {
       type: 'multiText',
-      ranges: this.multiRanges.map((r) => ({
-        anchor: r.$from.pos,
-        head: r.$to.pos,
-      })),
+      ranges: this.ranges.map((r) => ({ anchor: r.$from.pos, head: r.$to.pos })),
     };
   }
 
-  static fromJSON(doc: PMNode, json: { ranges: Array<{ anchor: number; head: number }> }): MultiTextSelection {
-    const ranges = json.ranges.map((r) => new SelectionRange(doc.resolve(r.anchor), doc.resolve(r.head)));
-    const $anchor = ranges[0].$from;
-    const $head = ranges[ranges.length - 1].$to;
-    return new MultiTextSelection($anchor, $head, ranges);
+  static fromJSON(doc: PMNode, json: { ranges: Array<{ anchor: number; head: number }> }) {
+    return new MultiTextSelection(
+      json.ranges.map((r) => new SelectionRange(doc.resolve(r.anchor), doc.resolve(r.head))),
+    );
   }
 }
 
-// Register so JSON deserialization round-trips.
-(TextSelection as unknown as { jsonID: (id: string, cls: typeof MultiTextSelection) => void }).jsonID(
-  'multiText',
-  MultiTextSelection,
-);
+Selection.jsonID('multiText', MultiTextSelection);
 
-const MAX_RANGES = 100;
+// 只合并重叠区间和重复的光标。相邻的两次命中必须能分别替换。
+export function setCursorRanges(tr: Transaction, ranges: CursorRange[]): boolean {
+  const merged: CursorRange[] = [];
+  for (const r of [...ranges].sort((a, b) => a.from - b.from || b.to - a.to)) {
+    const last = merged.at(-1);
+    if (last && (r.from < last.to || (r.from === last.to && r.from === r.to))) {
+      last.to = Math.max(last.to, r.to);
+    } else {
+      if (merged.length === MAX_RANGES) break;
+      merged.push({ ...r });
+    }
+  }
+  if (!merged.length) return false;
+  const resolved = merged.map(
+    ({ from, to }) => new SelectionRange(tr.doc.resolve(from), tr.doc.resolve(to)),
+  );
+  tr.setSelection(new MultiTextSelection(resolved));
+  return true;
+}
 
-/**
- * Real multi-cursor: accumulate matches via repeated Ctrl+D and add extra
- * cursors via Alt+Click. All ranges are held in a ProseMirror state field
- * (per-editor) and reflected in the editor's selection as a multi-range
- * TextSelection.
- *
- * Typing applies the same text to every range (ProseMirror handles
- * multi-range text replacement; we just gate on having > 1 range to let
- * the default handler run when the user has collapsed to one).
- *
- * Escape collapses to a single cursor at the primary range's $from.
- */
+function readRanges(state: EditorState): CursorRange[] {
+  const stored = fieldKey.getState(state)?.ranges;
+  if (stored?.length) return stored;
+  const { from, to, empty } = state.selection;
+  return empty ? [] : [{ from, to }];
+}
+
+function nextMatch(state: EditorState, ranges: CursorRange[]): CursorRange | null {
+  const { selection, doc } = state;
+  const last = ranges.at(-1);
+  if (!last || last.from === last.to) {
+    const { $from } = selection;
+    const text = $from.parent.textBetween(0, $from.parent.content.size, '', '\uFFFC');
+    let start = $from.parentOffset;
+    let end = start;
+    while (start > 0 && /[\w一-龥]/.test(text[start - 1])) start--;
+    while (end < text.length && /[\w一-龥]/.test(text[end])) end++;
+    return start === end ? null : { from: $from.start() + start, to: $from.start() + end };
+  }
+
+  // 文档位置含段落边界和行内原子节点。按每个文本块的实际起点查找，允许跨加粗等标记。
+  const needle = doc.textBetween(last.from, last.to, '\n', '\uFFFC');
+  if (!needle || needle.includes('\uFFFC')) return null;
+  let found: CursorRange | null = null;
+  doc.nodesBetween(last.to, doc.content.size, (node, pos) => {
+    if (found) return false;
+    if (!node.isTextblock) return true;
+    const text = node.textBetween(0, node.content.size, '', '\uFFFC');
+    const offset = text.indexOf(needle, Math.max(0, last.to - pos - 1));
+    if (offset >= 0) {
+      const from = pos + 1 + offset;
+      found = { from, to: from + needle.length };
+    }
+    return false;
+  });
+  return found;
+}
+
+function insertAtCursors(view: EditorView, text: string): boolean {
+  const ranges = fieldKey.getState(view.state)?.ranges;
+  if (!ranges || ranges.length < 2) return false;
+  const tr = view.state.tr;
+  // 从后往前写入，再通过整个事务映射每个替换区间的末端，兼容变长替换与连续输入。
+  for (let i = ranges.length - 1; i >= 0; i--) {
+    tr.insertText(text, ranges[i].from, ranges[i].to);
+  }
+  setCursorRanges(
+    tr,
+    ranges.map(({ to }) => {
+      const pos = tr.mapping.map(to);
+      return { from: pos, to: pos };
+    }),
+  );
+  view.dispatch(tr);
+  return true;
+}
+
 export const MultiCursor = Extension.create({
   name: 'multiCursor',
 
   addCommands() {
     return {
       addCursor:
-        (pos: number) =>
-        ({ editor, tr }: CommandProps) => {
-          const existing = readRanges(editor.state);
-          const merged = dedupeRanges(
-            [...existing, { from: pos, to: pos }],
-            MAX_RANGES,
-          );
-          setRangesField(tr, merged);
-          applyRangesOnTr(tr, merged);
-          return true;
-        },
-
+        (pos) =>
+        ({ state, tr }) =>
+          setCursorRanges(tr, [...readRanges(state), { from: pos, to: pos }]),
       addCursorAtSelection:
         () =>
-        ({ editor, tr }: CommandProps) => {
-          const existing = readRanges(editor.state);
-          const { from, to } = editor.state.selection;
-          const merged = dedupeRanges(
-            [...existing, { from, to }],
-            MAX_RANGES,
-          );
-          setRangesField(tr, merged);
-          applyRangesOnTr(tr, merged);
-          return true;
+        ({ state, tr }) => {
+          const { from, to } = state.selection;
+          return setCursorRanges(tr, [...readRanges(state), { from, to }]);
         },
-
       selectNextOccurrence:
         () =>
-        ({ editor, tr }: CommandProps) => {
-          const { state } = editor;
-          const { selection, doc } = state;
-          let needle: string;
-          let searchFrom: number;
-          const currentRanges = readRanges(state);
-          const last = currentRanges[currentRanges.length - 1];
-          if (last && last.from !== last.to) {
-            try {
-              needle = doc.textBetween(last.from, last.to);
-            } catch {
-              needle = '';
-            }
-            searchFrom = last.to;
-          } else if (!selection.empty) {
-            try {
-              needle = doc.textBetween(selection.from, selection.to);
-            } catch {
-              needle = '';
-            }
-            searchFrom = selection.to;
-          } else {
-            const word = getCurrentWord(state);
-            if (!word) return false;
-            needle = word;
-            searchFrom = selection.from;
-          }
-          if (!needle) return false;
-          const foundPos = findNextOccurrence(state, searchFrom, needle);
-          if (foundPos === null) return false;
-          const newRange: CursorRange = { from: foundPos, to: foundPos + needle.length };
-          const merged = dedupeRanges([...currentRanges, newRange], MAX_RANGES);
-          setRangesField(tr, merged);
-          applyRangesOnTr(tr, merged);
-          return true;
+        ({ state, tr }) => {
+          if (!(state.selection instanceof TextSelection)) return false;
+          const ranges = readRanges(state);
+          if (ranges.length >= MAX_RANGES) return false;
+          const match = nextMatch(state, ranges);
+          return !!match && setCursorRanges(tr, [...ranges, match]);
         },
-
       clearCursors:
         () =>
-        ({ editor, tr }: CommandProps) => {
-          setRangesField(tr, []);
-          const $from = editor.state.selection.$from;
-          tr.setSelection(TextSelection.create(editor.state.doc, $from.pos, $from.pos));
+        ({ state, tr }) => {
+          tr.setSelection(TextSelection.create(tr.doc, state.selection.from));
           return true;
         },
     };
@@ -208,224 +186,64 @@ export const MultiCursor = Extension.create({
       new Plugin<MultiCursorField>({
         key: fieldKey,
         state: {
-          init: (): MultiCursorField => ({ ranges: [] }),
-          apply(tr, prev): MultiCursorField {
-            const meta = tr.getMeta(fieldKey) as CursorRange[] | undefined;
-            if (meta !== undefined) {
-              return { ranges: meta };
-            }
-            // Map existing ranges through any doc changes so positions
-            // stay valid after edits via other commands.
-            if (tr.docChanged && prev.ranges.length) {
-              const mapped: CursorRange[] = [];
-              for (const r of prev.ranges) {
-                const from = tr.mapping.map(r.from);
-                const to = tr.mapping.map(r.to);
-                if (from !== to) {
-                  mapped.push({ from, to });
-                }
-              }
-              return { ranges: mapped };
-            }
-            return prev;
+          init: () => ({ ranges: [] }),
+          // 只从当前编辑器的多光标选区派生位置，普通点击、方向键和撤销都会清空旧范围。
+          apply(tr, prev) {
+            if (!tr.selectionSet && !tr.docChanged) return prev;
+            return {
+              ranges:
+                tr.selection instanceof MultiTextSelection
+                  ? tr.selection.ranges.map((r) => ({ from: r.$from.pos, to: r.$to.pos }))
+                  : [],
+            };
           },
         },
         props: {
           handleDOMEvents: {
-            mousedown(view, event: MouseEvent) {
+            mousedown(view, event) {
               if (!event.altKey || event.button !== 0) return false;
               const hit = view.posAtCoords({ left: event.clientX, top: event.clientY });
-              if (!hit || typeof hit.pos !== 'number') return false;
-              const existing = readRanges(view.state);
-              const merged = dedupeRanges(
-                [...existing, { from: hit.pos, to: hit.pos }],
-                MAX_RANGES,
-              );
-              const tr = view.state.tr;
-              setRangesField(tr, merged);
-              applyRangesOnTr(tr, merged);
+              if (!hit || !view.state.doc.resolve(hit.pos).parent.inlineContent) return false;
+              const { selection, tr } = view.state;
+              if (!(selection instanceof TextSelection)) return false;
+              const ranges = readRanges(view.state);
+              if (!ranges.length) ranges.push({ from: selection.from, to: selection.to });
+              setCursorRanges(tr, [...ranges, { from: hit.pos, to: hit.pos }]);
               view.dispatch(tr);
+              event.preventDefault();
+              view.focus();
+              return true;
+            },
+            beforeinput(view, event) {
+              if (
+                event.inputType !== 'insertText' ||
+                !event.data ||
+                event.isComposing ||
+                !event.cancelable
+              )
+                return false;
+              if (!insertAtCursors(view, event.data)) return false;
               event.preventDefault();
               return true;
             },
           },
-          handleTextInput(view, _from: number, _to: number, text: string) {
-            const ranges = readRanges(view.state);
-            if (ranges.length <= 1) return false;
-            const tr = view.state.tr;
-            const sorted = [...ranges].sort((a, b) => b.from - a.from);
-            for (const r of sorted) {
-              tr.insertText(text, r.from, r.to);
-            }
-            const insertLen = text.length;
-            const newRanges = sorted.map((r) => ({
-              from: r.from + insertLen,
-              to: r.to + insertLen,
-            }));
-            setRangesField(tr, newRanges);
-            view.dispatch(tr);
-            return true;
-          },
+          handleTextInput: (view, _from, _to, text) => insertAtCursors(view, text),
         },
       }),
     ];
   },
 
   addKeyboardShortcuts() {
+    const selectNext = () => {
+      syncTextSelection(this.editor);
+      return this.editor.commands.selectNextOccurrence();
+    };
     return {
-      // WebView2 / WKWebView swallow `Mod-d` at the platform layer
-      // (system "bookmark this page" accelerator) so ProseMirror never
-      // sees the keydown. Use Mod-Shift-d instead — same VS Code feel,
-      // doesn't collide with browser shortcuts. Also keep an Escape fallback
-      // so users who instinctively type lowercase d don't get a silent
-      // no-op; we surface it as a no-op in the keymap (return false below).
-      'Mod-Shift-d': () => {
-        const commands = this.editor.commands as unknown as {
-          selectNextOccurrence: () => boolean;
-          clearCursors: () => boolean;
-        };
-        return commands.selectNextOccurrence();
-      },
-      Escape: () => {
-        const commands = this.editor.commands as unknown as {
-          selectNextOccurrence: () => boolean;
-          clearCursors: () => boolean;
-        };
-        return commands.clearCursors();
-      },
+      'Mod-d': selectNext,
+      'Mod-Shift-d': selectNext,
+      Escape: () =>
+        this.editor.state.selection instanceof MultiTextSelection &&
+        this.editor.commands.clearCursors(),
     };
   },
-
-  // Provide a TipTap storage slot too. We don't write to it from this
-  // extension (the PM state field is the source of truth and is
-  // per-editor), but exposing the shape keeps consumers consistent.
-  addStorage() {
-    return { ranges: [] as CursorRange[] };
-  },
 });
-
-/**
- * Read the current ranges. Source of truth is the PM state field, but
- * we also surface a live non-empty selection when the field is empty
- * (e.g. just after `setTextSelection` and before the user has pressed
- * Ctrl+D). This makes the first Ctrl+D behave like "select this and the
- * next match" — matching the user's mental model from VS Code.
- *
- * An empty cursor selection (e.g. no text selected, just a caret) is
- * NOT added to the ranges — Ctrl+D with an empty cursor should detect
- * the word at the cursor and match forward from there, not add the
- * caret position itself to the range list.
- */
-function readRanges(state: PMEditorState): CursorRange[] {
-  const field = fieldKey.getState(state);
-  const fieldRanges = field?.ranges ?? [];
-  if (fieldRanges.length > 0) {
-    return fieldRanges;
-  }
-  const sel = state.selection;
-  if (sel.ranges.length > 1) {
-    return sel.ranges.map((r) => ({ from: r.$from.pos, to: r.$to.pos }));
-  }
-  // Single-range non-empty selection acts as the seed for accumulation.
-  if (!sel.empty) {
-    return [{ from: sel.from, to: sel.to }];
-  }
-  return [];
-}
-
-/**
- * Mark the transaction so the PM state field's `apply` method picks up
- * the new ranges. This is the only way to write into a per-editor
- * PM-managed field without bypassing the framework.
- */
-function setRangesField(tr: Transaction, ranges: CursorRange[]): void {
-  tr.setMeta(fieldKey, ranges);
-}
-
-/**
- * Apply a set of ranges to the given transaction as a multi-range
- * selection.
- */
-function applyRangesOnTr(tr: Transaction, ranges: CursorRange[]): void {
-  if (ranges.length === 0) return;
-  const doc = tr.doc;
-  const selectionRanges = ranges.map((r) => {
-    const $from = doc.resolve(r.from);
-    const $to = doc.resolve(r.to);
-    return new SelectionRange($from, $to);
-  });
-  const $anchor = selectionRanges[0].$from;
-  const $head = selectionRanges[selectionRanges.length - 1].$to;
-  const selection = new MultiTextSelection($anchor, $head, selectionRanges);
-  tr.setSelection(selection);
-}
-
-/**
- * Dedupe and merge adjacent/overlapping ranges. Always returns sorted,
- * non-overlapping ranges, capped at `max`.
- */
-function dedupeRanges(ranges: CursorRange[], max: number): CursorRange[] {
-  if (ranges.length === 0) return [];
-  const sorted = [...ranges].sort((a, b) => a.from - b.from);
-  const merged: CursorRange[] = [];
-  for (const r of sorted) {
-    if (r.from === r.to && merged.length > 0 && merged[merged.length - 1].to === r.from) {
-      continue;
-    }
-    if (merged.length === 0) {
-      merged.push({ from: r.from, to: r.to });
-      continue;
-    }
-    const last = merged[merged.length - 1];
-    if (r.from <= last.to) {
-      last.to = Math.max(last.to, r.to);
-    } else {
-      merged.push({ from: r.from, to: r.to });
-    }
-    if (merged.length >= max) break;
-  }
-  return merged;
-}
-
-/**
- * Walk the document text content once and find the next occurrence of
- * `needle` starting strictly after `searchFrom`. Returns the document
- * position of the match, or null if not found.
- */
-function findNextOccurrence(state: PMEditorState, searchFrom: number, needle: string): number | null {
-  if (!needle) return null;
-  let found: number | null = null;
-  let charPos = 0;
-  state.doc.descendants((node, pos) => {
-    if (found !== null) return false;
-    if (!node.isText || typeof node.text !== 'string') {
-      return true;
-    }
-    const text = node.text;
-    const startInText = Math.max(0, searchFrom - charPos);
-    const local = text.indexOf(needle, startInText);
-    if (local >= 0 && charPos + local >= searchFrom) {
-      found = pos + local;
-      return false;
-    }
-    charPos += text.length;
-    return true;
-  });
-  return found;
-}
-
-/**
- * Get the word (Latin \w + Chinese [一-龥]) under the current cursor
- * if the selection is empty. Returns null if no word.
- */
-function getCurrentWord(state: PMEditorState): string | null {
-  const { $from } = state.selection;
-  const text = $from.parent.textContent;
-  const offset = $from.parentOffset;
-  let start = offset;
-  let end = offset;
-  while (start > 0 && /[\w一-龥]/.test(text[start - 1])) start--;
-  while (end < text.length && /[\w一-龥]/.test(text[end])) end++;
-  if (start === end) return null;
-  return text.slice(start, end);
-}

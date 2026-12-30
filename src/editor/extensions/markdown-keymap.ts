@@ -1,9 +1,9 @@
 import { Extension, type Editor } from '@tiptap/core';
 import { TextSelection } from '@tiptap/pm/state';
 
-// 快速按方向键选词再按 Ctrl+K 时，浏览器可能还没发出 selectionchange。
-// 链接框接管焦点前读取当前编辑器的原生选区，保留选取方向，不干预表格和多光标选区。
-function syncLinkSelection({ view, state }: Editor) {
+// 快速按方向键选词后，浏览器可能还没发出 selectionchange。
+// 快捷键读取原生选区时保留选取方向，不干预表格和多光标选区。
+export function syncTextSelection({ view, state }: Editor) {
   if (
     !view.hasFocus() ||
     !(state.selection instanceof TextSelection) ||
@@ -43,7 +43,7 @@ export const MarkdownKeymap = Extension.create({
       'Mod-b': () => this.editor.commands.toggleBold(),
       'Mod-i': () => this.editor.commands.toggleItalic(),
       'Mod-k': () => {
-        syncLinkSelection(this.editor);
+        syncTextSelection(this.editor);
         return false; // 继续交给菜单栏打开共用的链接对话框。
       },
       'Mod-Shift->': () => this.editor.commands.toggleBlockquote(),
