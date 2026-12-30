@@ -1,0 +1,36 @@
+.donation-codes {
+  margin: 16px 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.donation-codes h3 {
+  font-size: 14px;
+  margin: 0 0 12px;
+}
+
+.donation-images {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.donation-images figure {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* 深色主题下也保留白色静区，竖版收款码完整显示。 */
+.donation-images img {
+  display: block;
+  width: 172px;
+  height: 200px;
+  object-fit: contain;
+  box-sizing: border-box;
+  padding: 10px;
+  margin: 0 auto 6px;
+  border-radius: 10px;
+  background: white;
+}

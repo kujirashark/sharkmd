@@ -7,6 +7,7 @@ import { tauri, updateSettings } from '../tauri/client';
 import { Modal } from '../components/Modal';
 import type { DocumentAction } from './DocumentDialogs';
 import { Brand } from './Welcome';
+import { DonationCodes } from './DonationCodes';
 import { useThemeStore } from '../theme/store';
 import { useTabsStore } from '../tabs/store';
 import { exportToHTML, exportToPDF } from '../export/export-html';
@@ -320,6 +321,7 @@ export function MenuBar({
           <Brand />
           <p>{t('welcome.subtitle')}</p>
           <p>{t('menu.help.aboutAuthor')}</p>
+          <DonationCodes />
           <small>v{typeof __APP_VERSION__ === 'undefined' ? 'dev' : __APP_VERSION__} · Tauri 2 · MIT License</small>
         </div> : <div className="shortcuts">
           {t('menu.shortcutsBody').split('\n').map((row) => {

@@ -63,6 +63,12 @@ const enUS = {
       label: 'Help',
       about: 'About sharkmd',
       aboutAuthor: 'Author: kujirashark',
+      donation: {
+        title: 'Scan to support the author',
+        wechat: 'WeChat Pay QR code',
+        alipay: 'Alipay QR code',
+        donate: 'Donation QR code',
+      },
       shortcuts: 'Markdown Shortcuts',
       checkUpdate: 'Check for Updates…',
     },

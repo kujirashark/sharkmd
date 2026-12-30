@@ -71,6 +71,12 @@ const zhCN = {
       label: '帮助',
       about: '关于 sharkmd',
       aboutAuthor: '作者：kujirashark',
+      donation: {
+        title: '扫码支持作者',
+        wechat: '微信支付收款码',
+        alipay: '支付宝收款码',
+        donate: '捐赠二维码',
+      },
       shortcuts: 'Markdown 快捷键',
       checkUpdate: '检查更新…',
     },
