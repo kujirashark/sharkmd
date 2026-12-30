@@ -10,6 +10,7 @@ import {
   AlignmentType,
   LevelFormat,
   type INumberingOptions,
+  type IParagraphOptions,
   WidthType,
   BorderStyle,
   UnderlineType,
@@ -33,7 +34,7 @@ export interface DocxExportOptions {
  */
 export async function exportToDocx(doc: JSONContent, opts: DocxExportOptions): Promise<Blob> {
   const lists: OrderedLists = [];
-  const children = (doc.content ?? []).flatMap((node) => buildBlock(node, lists));
+  const children = buildContent(doc.content ?? [], lists);
   const date = new Date().toISOString().slice(0, 10);
   const author = opts.author ?? 'sharkmd';
 
@@ -100,13 +101,34 @@ export async function exportToDocx(doc: JSONContent, opts: DocxExportOptions): P
 // Block-level
 // ──────────────────────────────────────────────────────────────────────────
 
-type DocxBlock = Paragraph | Table;
+type DocxBlock = IParagraphOptions | Table;
 type OrderedLists = Array<INumberingOptions['config'][number]>;
+
+// 先合并引用、列表等段落样式，最后再创建 Paragraph，避免重建实例时丢掉正文。
+function buildContent(nodes: JSONContent[], lists: OrderedLists): (Paragraph | Table)[] {
+  return nodes
+    .flatMap((node) => buildBlock(node, lists))
+    .map((block) => (block instanceof Table ? block : new Paragraph(block)));
+}
+
+function quoteBlock(block: DocxBlock): DocxBlock {
+  if (block instanceof Table) return block;
+  const list = block.bullet ?? block.numbering;
+  const left = block.indent?.left ?? (list ? LIST_INDENT * (list.level + 1) : 0);
+  return {
+    ...block,
+    indent: { ...block.indent, left: Number(left) + convertInchesToTwip(0.4) },
+    border: {
+      ...block.border,
+      left: { color: '9CA3AF', space: 8, style: BorderStyle.SINGLE, size: 18 },
+    },
+  };
+}
 
 function buildBlock(node: JSONContent, lists: OrderedLists, level = 0): DocxBlock[] {
   switch (node.type) {
     case 'paragraph':
-      return [new Paragraph({ children: buildInlineChildren(node.content ?? []) })];
+      return [{ children: buildInlineChildren(node.content ?? []) }];
     case 'heading': {
       const level = (node.attrs as any)?.level ?? 1;
       const headingLevel =
@@ -121,28 +143,16 @@ function buildBlock(node: JSONContent, lists: OrderedLists, level = 0): DocxBloc
                 : level === 5
                   ? HeadingLevel.HEADING_5
                   : HeadingLevel.HEADING_6;
-      return [
-        new Paragraph({ heading: headingLevel, children: buildInlineChildren(node.content ?? []) }),
-      ];
+      return [{ heading: headingLevel, children: buildInlineChildren(node.content ?? []) }];
     }
-    case 'blockquote': {
-      const inner = (node.content ?? []).flatMap((c) => buildBlock(c, lists, level));
-      return inner.map((p) =>
-        p instanceof Paragraph
-          ? new Paragraph({
-              ...p,
-              indent: { left: convertInchesToTwip(0.4) },
-              border: { left: { color: '9CA3AF', space: 8, style: BorderStyle.SINGLE, size: 18 } },
-            })
-          : p,
-      );
-    }
+    case 'blockquote':
+      return (node.content ?? []).flatMap((c) => buildBlock(c, lists, level)).map(quoteBlock);
     case 'codeBlock': {
       const language = (node.attrs as any)?.language ?? null;
       const text = collectText(node);
       if (language === 'mermaid') {
         return [
-          new Paragraph({
+          {
             children: [
               new TextRun({
                 text: `[Mermaid 图表 — 在 sharkmd 中查看完整渲染]\n${text}`,
@@ -153,11 +163,11 @@ function buildBlock(node: JSONContent, lists: OrderedLists, level = 0): DocxBloc
             ],
             shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F3F4F6' },
             border: { ...borderAround('D1D5DB') },
-          }),
+          },
         ];
       }
       return [
-        new Paragraph({
+        {
           children: text
             .split('\n')
             .flatMap((line, i) =>
@@ -167,7 +177,7 @@ function buildBlock(node: JSONContent, lists: OrderedLists, level = 0): DocxBloc
             ),
           shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F6F8FA' },
           border: { ...borderAround('E5E7EB') },
-        }),
+        },
       ];
     }
     case 'bulletList':
@@ -176,10 +186,10 @@ function buildBlock(node: JSONContent, lists: OrderedLists, level = 0): DocxBloc
       return buildList(node, lists, level);
     case 'horizontalRule':
       return [
-        new Paragraph({
+        {
           children: [new TextRun({ text: '' })],
           border: { bottom: { color: '9CA3AF', space: 1, style: BorderStyle.SINGLE, size: 6 } },
-        }),
+        },
       ];
     case 'image': {
       const src = (node.attrs as any)?.src ?? '';
@@ -189,7 +199,7 @@ function buildBlock(node: JSONContent, lists: OrderedLists, level = 0): DocxBloc
     case 'mathDisplay': {
       const latex = (node.attrs as any)?.latex ?? '';
       return [
-        new Paragraph({
+        {
           alignment: AlignmentType.CENTER,
           children: [
             new TextRun({
@@ -200,7 +210,7 @@ function buildBlock(node: JSONContent, lists: OrderedLists, level = 0): DocxBloc
             }),
           ],
           shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F9FAFB' },
-        }),
+        },
       ];
     }
     case 'table':
@@ -258,14 +268,12 @@ function buildList(node: JSONContent, lists: OrderedLists, level: number): DocxB
       : task
         ? { indent: { left, hanging: LIST_HANGING } }
         : { bullet: { level } };
-    out.push(new Paragraph({ children, ...marker }));
+    out.push({ children, ...marker });
 
     // 只有首段带标记，续段对齐正文。Word 最多支持九级列表。
     for (const block of blocks.slice(first ? 1 : 0)) {
       if (block.type === 'paragraph') {
-        out.push(
-          new Paragraph({ children: buildInlineChildren(block.content ?? []), indent: { left } }),
-        );
+        out.push({ children: buildInlineChildren(block.content ?? []), indent: { left } });
       } else {
         out.push(...buildBlock(block, lists, Math.min(level + 1, LIST_LEVELS - 1)));
       }
@@ -282,7 +290,7 @@ function buildTable(node: JSONContent, lists: OrderedLists): Table {
     const cells: TableCell[] = [];
     for (const cell of row.content ?? []) {
       const isHeader = cell.type === 'tableHeader';
-      const inner = (cell.content ?? []).flatMap((c) => buildBlock(c, lists));
+      const inner = buildContent(cell.content ?? [], lists);
       cells.push(
         new TableCell({
           children: inner.length ? inner : [new Paragraph({ children: [new TextRun('')] })],
@@ -317,9 +325,9 @@ function inferColumnWidths(tableNode: JSONContent): number[] {
   return Array.from({ length: n }, (_, i) => (i === n - 1 ? total - each * (n - 1) : each));
 }
 
-function imageFallbackParagraph(src: string, alt: string): Paragraph[] {
+function imageFallbackParagraph(src: string, alt: string): IParagraphOptions[] {
   return [
-    new Paragraph({
+    {
       children: [
         new TextRun({
           text: `[图片: ${alt || src || '无描述'}]`,
@@ -328,7 +336,7 @@ function imageFallbackParagraph(src: string, alt: string): Paragraph[] {
         }),
       ],
       alignment: AlignmentType.CENTER,
-    }),
+    },
   ];
 }
 

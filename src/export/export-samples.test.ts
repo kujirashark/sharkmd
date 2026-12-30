@@ -15,12 +15,19 @@ const samples = [
   {
     file: 'weekly-report.md',
     title: '工作周报',
-    expected: ['2026 年第 52 周工作周报', '☑', '导出质量'],
+    expected: [
+      '2026 年第 52 周工作周报',
+      '导出质量需要同时满足内容结构正确和办公软件显示稳定两个条件。',
+    ],
+    docxOnly: ['☑', '☐'],
+    htmlOnly: ['<blockquote>', 'type="checkbox"'],
   },
   {
     file: 'paper.md',
     title: '论文样例',
-    expected: ['本地文档交付工具的可用性研究样例', '$E=mc^2$', 'R ='],
+    expected: ['本地文档交付工具的可用性研究样例', '结构保持率'],
+    docxOnly: ['$E=mc^2$', 'R ='],
+    htmlOnly: ['class="katex"', 'class="math-display"'],
   },
   {
     file: 'table-heavy.md',
@@ -52,7 +59,12 @@ describe('四类正式文档样例的导出回归', () => {
       expect(xml).toContain('<w:document');
       expect(xml).toContain('<w:tbl>');
       for (const text of sample.expected) {
-        expect(`${html}\n${xml}`).toContain(text);
+        expect(html).toContain(text);
+        expect(xml).toContain(text);
+      }
+      if ('docxOnly' in sample) {
+        for (const text of sample.docxOnly) expect(xml).toContain(text);
+        for (const text of sample.htmlOnly) expect(html).toContain(text);
       }
     });
   }

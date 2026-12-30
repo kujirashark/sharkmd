@@ -102,6 +102,19 @@ describe('Word 列表导出', () => {
     expect(paragraphs.slice(1)).toEqual([{ text: '☑ 已完成' }, { text: '☐ 未完成' }]);
   });
 
+  it('引用中保留多段正文、编号和嵌套任务', async () => {
+    const paragraphs = await exportParagraphs(
+      '> **说明**\n>\n> 2. 第二项\n>    - [x] 子任务\n> 3. 第三项\n\n引用之外',
+    );
+    expect(paragraphs).toMatchObject([
+      { text: '说明' },
+      { text: '第二项', format: 'decimal', start: '2' },
+      { text: '☑ 子任务' },
+      { text: '第三项', format: 'decimal' },
+      { text: '引用之外' },
+    ]);
+  });
+
   it('超过 Word 支持的九层时保留正文并沿用最深层级', async () => {
     const lines = Array.from({ length: 10 }, (_, i) => `${'  '.repeat(i)}- 项目${i}`);
     const paragraphs = await exportParagraphs(lines.join('\n'));
