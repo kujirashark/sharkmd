@@ -319,6 +319,7 @@ export function MenuBar({
         {help === 'about' ? <div className="about">
           <Brand />
           <p>{t('welcome.subtitle')}</p>
+          <p>{t('menu.help.aboutAuthor')}</p>
           <small>v{typeof __APP_VERSION__ === 'undefined' ? 'dev' : __APP_VERSION__} · Tauri 2 · MIT License</small>
         </div> : <div className="shortcuts">
           {t('menu.shortcutsBody').split('\n').map((row) => {

@@ -70,6 +70,7 @@ const zhCN = {
     help: {
       label: '帮助',
       about: '关于 sharkmd',
+      aboutAuthor: '作者：kujirashark',
       shortcuts: 'Markdown 快捷键',
       checkUpdate: '检查更新…',
     },

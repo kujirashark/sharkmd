@@ -62,6 +62,7 @@ const enUS = {
     help: {
       label: 'Help',
       about: 'About sharkmd',
+      aboutAuthor: 'Author: kujirashark',
       shortcuts: 'Markdown Shortcuts',
       checkUpdate: 'Check for Updates…',
     },
