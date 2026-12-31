@@ -9,6 +9,7 @@ import {
   TableCell,
   HeadingLevel,
   AlignmentType,
+  LineRuleType,
   LevelFormat,
   type INumberingOptions,
   type IParagraphOptions,
@@ -31,6 +32,21 @@ export interface DocxExportOptions {
   theme?: 'github-light' | 'github-dark';
 }
 
+const bodyFont = { ascii: 'Calibri', hAnsi: 'Calibri', eastAsia: 'SimSun' };
+const headingFont = { ...bodyFont, eastAsia: 'Microsoft YaHei' };
+
+function headingStyle(level: number, size: number, before: number, color: string) {
+  return {
+    run: { font: headingFont, size, bold: true, color },
+    paragraph: {
+      outlineLevel: level - 1,
+      keepNext: true,
+      keepLines: true,
+      spacing: { before, after: before / 2 },
+    },
+  };
+}
+
 /**
  * 将 TipTap 文档转换为 OOXML 格式的 Word 文件。
  * 公式和 Mermaid 图表无法转换时保留源码。
@@ -50,21 +66,16 @@ export async function exportToDocx(doc: JSONContent, opts: DocxExportOptions): P
     styles: {
       default: {
         document: {
-          run: { font: 'Calibri', size: 22 }, // 11pt
-          paragraph: { spacing: { line: 276, after: 120 } },
+          run: { font: bodyFont, size: 22 },
+          // 自动行距以 240 为一倍，遇到行内分数或图片时允许行高随内容增长。
+          paragraph: { spacing: { line: 300, lineRule: LineRuleType.AUTO, after: 120 } },
         },
-        heading1: {
-          run: { font: 'Calibri', size: 32, bold: true, color: '1F2937' },
-          paragraph: { spacing: { before: 240, after: 120 } },
-        },
-        heading2: {
-          run: { font: 'Calibri', size: 26, bold: true, color: '374151' },
-          paragraph: { spacing: { before: 200, after: 100 } },
-        },
-        heading3: {
-          run: { font: 'Calibri', size: 24, bold: true, color: '4B5563' },
-          paragraph: { spacing: { before: 160, after: 80 } },
-        },
+        heading1: headingStyle(1, 32, 240, '1F2937'),
+        heading2: headingStyle(2, 26, 200, '374151'),
+        heading3: headingStyle(3, 24, 160, '4B5563'),
+        heading4: headingStyle(4, 23, 140, '4B5563'),
+        heading5: headingStyle(5, 22, 120, '4B5563'),
+        heading6: headingStyle(6, 22, 100, '4B5563'),
       },
     },
     sections: [
@@ -111,6 +122,7 @@ interface Layout {
   lists: OrderedLists;
   draw: DrawPicture;
   width: number;
+  inCell?: boolean;
 }
 
 // Word 以 twip 计量缩进，图片按 96 dpi 计量，即 1 像素为 15 twip。
@@ -122,7 +134,13 @@ function inset(layout: Layout, twips: number): Layout {
 function buildContent(nodes: JSONContent[], layout: Layout): (Paragraph | Table)[] {
   return nodes
     .flatMap((node) => buildBlock(node, layout))
-    .map((block) => (block instanceof Table ? block : new Paragraph(block)));
+    .map((block) => {
+      if (block instanceof Table) return block;
+      // 单元格上下留白由表格控制，不叠加正文的段后间距。
+      if (layout.inCell)
+        return new Paragraph({ ...block, spacing: { after: 0, ...block.spacing } });
+      return new Paragraph(block);
+    });
 }
 
 function quoteBlock(block: DocxBlock): DocxBlock {
@@ -288,7 +306,11 @@ function buildTable(node: JSONContent, layout: Layout): Table {
     for (const cell of row.content ?? []) {
       const isHeader = cell.type === 'tableHeader';
       const width = widths[cells.length] ?? 2000;
-      const cellLayout = { ...layout, width: Math.min(layout.width, Math.floor(width / 15)) };
+      const cellLayout = {
+        ...layout,
+        inCell: true,
+        width: Math.min(layout.width, Math.floor(width / 15)),
+      };
       const inner = buildContent(cell.content ?? [], inset(cellLayout, 240));
       cells.push(
         new TableCell({
@@ -300,11 +322,13 @@ function buildTable(node: JSONContent, layout: Layout): Table {
         }),
       );
     }
-    rows.push(new TableRow({ children: cells, tableHeader: rows.length === 0 }));
+    const header = rows.length === 0 && row.content?.every((cell) => cell.type === 'tableHeader');
+    rows.push(new TableRow({ children: cells, tableHeader: header || undefined, cantSplit: true }));
   }
   return new Table({
     rows,
     width: { size: 100, type: WidthType.PERCENTAGE },
+    margins: { top: 60, bottom: 60, left: 120, right: 120 },
     borders: {
       top: { style: BorderStyle.SINGLE, size: 4, color: 'D1D5DB' },
       bottom: { style: BorderStyle.SINGLE, size: 4, color: 'D1D5DB' },
