@@ -2,10 +2,22 @@ import { readFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
 import JSZip from 'jszip';
 
-test('从菜单导出技术方案：本地图片嵌入 Word，网页链接保留目标', async ({ page }, testInfo) => {
+test('从菜单导出技术方案：Word 嵌入流程图和本地图片，网页链接保留目标', async ({
+  page,
+}, testInfo) => {
   const samples = new URL('../../docs/samples/', import.meta.url);
   const markdown = await readFile(new URL('technical-proposal.md', samples), 'utf8');
   const svg = await readFile(new URL('assets/architecture.svg', samples), 'utf8');
+  const configured = [
+    '```mermaid',
+    '---  ',
+    'title: 交付流程',
+    '---  ',
+    '%%{init: {"htmlLabels": true}}%%',
+    'flowchart TD',
+    '  A[编辑] --> B[提交]',
+    '```',
+  ].join('\n');
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('dialog', async (dialog) => {
@@ -59,7 +71,16 @@ test('从菜单导出技术方案：本地图片嵌入 Word，网页链接保留
         },
       });
     },
-    { markdown: `${markdown}\n\n[项目说明](https://example.org/doc?a=1&b=2)`, svg },
+    {
+      markdown: [
+        markdown,
+        '[项目说明](https://example.org/doc?a=1&b=2)',
+        configured,
+        '```mermaid\n无法解析的图表\n  保留这一行\n```',
+        configured,
+      ].join('\n\n'),
+      svg,
+    },
   );
   await page.goto('/');
   await expect(page.locator('.ProseMirror')).toContainText('项目说明');
@@ -80,10 +101,22 @@ test('从菜单导出技术方案：本地图片嵌入 Word，网页链接保留
   expect(rels).toContain('Target="https://example.org/doc?a=1&amp;b=2"');
   expect(doc).toContain('descr="架构示意图"');
   expect(doc).not.toContain('[图片:');
+  expect(doc.match(/descr="Mermaid 图表"/g)).toHaveLength(3);
+  expect(doc).not.toContain('flowchart');
+  expect(doc.match(/\[Mermaid/g)).toHaveLength(1);
+  expect(doc).toMatch(/无法解析的图表.*?<w:br\s*\/>.*?> {2}保留这一行</);
+  await expect(page.locator('[id^="dsharkmd-export-"]')).toHaveCount(0);
   const images = zip.file(/^word\/media\/.+\.png$/);
-  expect(images).toHaveLength(1);
-  const png = await images[0].async('nodebuffer');
-  expect(png.readUInt32BE(16)).toBe(1280);
-  expect(png.readUInt32BE(20)).toBe(440);
+  // 同一张图可以插入多次，压缩包里只需一份 PNG。
+  expect(images).toHaveLength(3);
+  const sizes = await Promise.all(
+    images.map(async (file) => {
+      const png = await file.async('nodebuffer');
+      return [png.readUInt32BE(16), png.readUInt32BE(20)];
+    }),
+  );
+  expect(sizes).toContainEqual([1280, 440]);
+  expect(sizes.filter(([width, height]) => width >= 1000 && height > 100)).toHaveLength(2);
+  expect(sizes.some(([width, height]) => height > width && width > 100)).toBe(true);
   expect(errors).toEqual([]);
 });

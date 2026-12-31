@@ -20,6 +20,7 @@ import {
   convertInchesToTwip,
 } from 'docx';
 import type { JSONContent } from '@tiptap/core';
+import { codeText, isMermaid } from './code-block';
 import { preparePictures, type DrawPicture } from './docx-media';
 
 export interface DocxExportOptions {
@@ -30,11 +31,8 @@ export interface DocxExportOptions {
 }
 
 /**
- * Convert TipTap JSONContent to a real OOXML .docx file (ECMA-376 standard).
- * Output is opened by Word 2016+ / WPS / LibreOffice / Google Docs.
- *
- * Coverage: 16 node types + 5 marks.
- * Math/mermaid fall back to readable text (true OMML is a v3 upgrade).
+ * 将 TipTap 文档转换为 OOXML 格式的 Word 文件。
+ * 公式保留 LaTeX，Mermaid 图表无法嵌入时回退到源码。
  */
 export async function exportToDocx(doc: JSONContent, opts: DocxExportOptions): Promise<Blob> {
   const lists: OrderedLists = [];
@@ -165,9 +163,11 @@ function buildBlock(node: JSONContent, layout: Layout, level = 0): DocxBlock[] {
         .flatMap((c) => buildBlock(c, inset(layout, convertInchesToTwip(0.4)), level))
         .map(quoteBlock);
     case 'codeBlock': {
-      const mermaid = node.attrs?.language === 'mermaid';
-      const lines = collectText(node).split(/\r\n?|\n/);
-      if (mermaid) lines.unshift('[Mermaid 图表 — 在 sharkmd 中查看完整渲染]');
+      const mermaid = isMermaid(node);
+      const picture = mermaid && layout.draw(node, layout.width);
+      if (picture) return [{ children: [picture], alignment: AlignmentType.CENTER }];
+      const lines = codeText(node).split(/\r\n?|\n/);
+      if (mermaid) lines.unshift('[Mermaid 图表未能嵌入，以下为源码]');
       return [
         {
           // Word 会把文本里的换行符当作空格，必须显式写入 w:br。
@@ -419,11 +419,6 @@ function buildTextRun(node: JSONContent, linked: boolean): TextRun {
 // ──────────────────────────────────────────────────────────────────────────
 // Helpers
 // ──────────────────────────────────────────────────────────────────────────
-
-function collectText(node: JSONContent): string {
-  if (node.text) return node.text;
-  return (node.content ?? []).map(collectText).join('');
-}
 
 function borderAround(color: string) {
   return {

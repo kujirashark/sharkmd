@@ -3,6 +3,7 @@ import 'katex/dist/katex.min.css';
 import { createHighlighter, type Highlighter } from 'shiki';
 import type { JSONContent } from '@tiptap/core';
 import { tauri } from '../tauri/client';
+import { codeText, isMermaid, renderMermaid } from './code-block';
 
 let highlighterPromise: Promise<Highlighter> | null = null;
 function getHighlighter(): Promise<Highlighter> {
@@ -54,16 +55,12 @@ function renderInline(node: JSONContent): string {
   return '';
 }
 
-function getText(node: JSONContent): string {
-  if (node.type === 'text') return node.text ?? '';
-  if (node.text) return node.text;
-  return (node.content ?? []).map(getText).join('');
-}
-
-async function renderCodeBlock(text: string, language: string | null, theme: 'github-light' | 'github-dark'): Promise<string> {
-  if (!language || language === 'mermaid') {
-    return `<pre><code class="language-${escapeHtml(language ?? '')}">${escapeHtml(text)}</code></pre>`;
-  }
+async function renderCodeBlock(
+  text: string,
+  language: string | null,
+  theme: 'github-light' | 'github-dark',
+): Promise<string> {
+  if (!language) return `<pre><code class="language-">${escapeHtml(text)}</code></pre>`;
   try {
     const hl = await getHighlighter();
     return hl.codeToHtml(text, { lang: language as any, theme });
@@ -74,30 +71,6 @@ async function renderCodeBlock(text: string, language: string | null, theme: 'gi
 
 interface RenderOptions {
   renderMermaid?: boolean;
-}
-
-let mermaidPromise: Promise<typeof import('mermaid').default> | null = null;
-
-async function renderMermaid(text: string): Promise<string | null> {
-  try {
-    if (!mermaidPromise) {
-      mermaidPromise = import('mermaid').then(({ default: mermaid }) => {
-        mermaid.initialize({
-          startOnLoad: false,
-          theme: 'default',
-          securityLevel: 'strict',
-          fontFamily: 'inherit',
-        });
-        return mermaid;
-      });
-    }
-    const mermaid = await mermaidPromise;
-    const id = `sharkmd-pdf-mermaid-${Math.random().toString(36).slice(2, 10)}`;
-    const result = await mermaid.render(id, text);
-    return result.svg;
-  } catch {
-    return null;
-  }
 }
 
 async function renderBlock(
@@ -120,18 +93,16 @@ async function renderBlock(
       return `<blockquote>${inner.join('')}</blockquote>`;
     }
     case 'codeBlock': {
-      const language = (node.attrs as any)?.language ?? null;
-      const text = getText(node);
-      // For mermaid in exported HTML, include the raw text in a <pre> with class
-      // so users can render it client-side (no mermaid runtime in pure HTML).
-      if (language === 'mermaid') {
+      const text = codeText(node);
+      // 普通 HTML 保留源码；打印版优先内嵌 SVG。
+      if (isMermaid(node)) {
         if (options.renderMermaid) {
           const svg = await renderMermaid(text);
           if (svg) return `<div class="mermaid-svg">${svg}</div>`;
         }
         return `<pre class="mermaid">${escapeHtml(text)}</pre>`;
       }
-      return await renderCodeBlock(text, language, theme);
+      return await renderCodeBlock(text, node.attrs?.language, theme);
     }
     case 'bulletList':
     case 'taskList':

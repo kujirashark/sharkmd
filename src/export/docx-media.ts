@@ -1,6 +1,7 @@
 import type { JSONContent } from '@tiptap/core';
 import { ImageRun } from 'docx';
 import { tauri } from '../tauri/client';
+import { codeText, isMermaid, renderMermaid } from './code-block';
 
 interface Picture {
   data: Uint8Array;
@@ -68,24 +69,51 @@ async function loadPicture(src: string, basePath?: string | null): Promise<Pictu
 
 export type DrawPicture = (node: JSONContent, maxWidth: number) => ImageRun | undefined;
 
+async function diagramPicture(source: string): Promise<Picture | undefined> {
+  if (typeof Image === 'undefined' || !Image.prototype.decode) return;
+  const svg = await renderMermaid(source, 'canvas');
+  if (!svg) return;
+  const root = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement;
+  if (root.localName !== 'svg') return;
+  const [, , w, h] = (root.getAttribute('viewBox') ?? '')
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number);
+  if (!(w > 0 && h > 0) || !Number.isFinite(w + h)) return;
+  // Mermaid 默认输出 width="100%"，按实际图形范围设置固有尺寸后再生成高清 PNG。
+  const scale = Math.min(1, 1500 / Math.max(w, h));
+  root.setAttribute('width', String(Math.ceil(w * scale)));
+  root.setAttribute('height', String(Math.ceil(h * scale)));
+  root.removeAttribute('style');
+  return decodePicture(
+    new Blob([new XMLSerializer().serializeToString(root)], { type: 'image/svg+xml' }),
+  );
+}
+
 // 逐张解码，避免同时分配多张大图的画布。缓存仅在本次导出中生效。
 export async function preparePictures(
   doc: JSONContent,
   basePath?: string | null,
 ): Promise<DrawPicture> {
   const pictures = new Map<string, Picture | undefined>();
+  const diagrams = new Map<string, Picture | undefined>();
   let remaining = MAX_MEDIA_BYTES;
   async function visit(node: JSONContent) {
-    if (node.type === 'image') {
-      const src = node.attrs?.src;
-      if (typeof src !== 'string' || pictures.has(src) || !remaining) return;
-      const image = await loadPicture(src, basePath).catch(() => undefined);
+    const diagram = isMermaid(node);
+    if (node.type === 'image' || diagram) {
+      const src = diagram ? codeText(node) : node.attrs?.src;
+      const cache = diagram ? diagrams : pictures;
+      if (typeof src !== 'string' || cache.has(src) || !remaining) return;
+      const image = await (diagram ? diagramPicture(src) : loadPicture(src, basePath)).catch(
+        () => undefined,
+      );
       if (image && image.data.byteLength <= remaining) {
-        pictures.set(src, image);
+        cache.set(src, image);
         remaining -= image.data.byteLength;
       } else {
-        pictures.set(src, undefined);
+        cache.set(src, undefined);
       }
+      return;
     }
     for (const child of node.content ?? []) await visit(child);
   }
@@ -93,7 +121,8 @@ export async function preparePictures(
 
   let id = 0;
   return (node, maxWidth) => {
-    const picture = pictures.get(node.attrs?.src);
+    const diagram = isMermaid(node);
+    const picture = diagram ? diagrams.get(codeText(node)) : pictures.get(node.attrs?.src);
     if (!picture) return;
     const { width, height, data, type } = picture;
     const scale = Math.min(1, maxWidth / width, 900 / height);
@@ -105,7 +134,11 @@ export async function preparePictures(
         width: Math.max(1, Math.round(width * scale)),
         height: Math.max(1, Math.round(height * scale)),
       },
-      altText: { id: String(id), name, description: node.attrs?.alt || name },
+      altText: {
+        id: String(id),
+        name,
+        description: diagram ? 'Mermaid 图表' : node.attrs?.alt || name,
+      },
     });
   };
 }
