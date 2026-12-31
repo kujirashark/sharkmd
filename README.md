@@ -30,6 +30,8 @@
 
 三份样例均由 v0.4.4 导出，已在 Microsoft Word 16 和 WPS 12 中核对。公式与 Mermaid 图按源码导出，图片用文字说明代替，任务用复选框字符表示。
 
+**开发版预览：在 Word 里改公式。** [下载均方根笔记](./docs/samples/math-notes.docx) · [对照原稿](./docs/samples/math-notes.md)。在 Word 或 WPS 里点进第一条公式，把读数从 `3` 改成 `5`。这份样例包含 12 条可编辑公式，支持范围见[使用指南](./docs/guide.md#开发版在-word-里编辑公式)。v0.4.4 安装包尚未包含这项导出功能。
+
 <details>
 <summary><strong>再看两份实测成稿：带任务的周报、带代码的技术方案</strong></summary>
 

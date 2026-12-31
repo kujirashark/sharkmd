@@ -46,7 +46,7 @@ async function readDocumentXml(blob: Blob): Promise<string> {
   return zip.file('word/document.xml')?.async('string') ?? '';
 }
 
-describe('四类正式文档样例的导出回归', () => {
+describe('文档样例的导出回归', () => {
   for (const sample of samples) {
     it(`${sample.title}可以生成结构完整的 DOCX 和 HTML`, async () => {
       const { markdown, path } = await readSample(sample.file);
@@ -68,6 +68,28 @@ describe('四类正式文档样例的导出回归', () => {
       }
     });
   }
+
+  it('均方根笔记的下载样例与原稿导出都有 12 条可编辑公式', async () => {
+    const { markdown, path } = await readSample('math-notes.md');
+    const zip = await JSZip.loadAsync(await readFile(path.replace(/\.md$/, '.docx')), {
+      checkCRC32: true,
+    });
+    const sample = await zip.file('word/document.xml')!.async('string');
+    const exported = await readDocumentXml(
+      await exportToDocx(parseMarkdown(markdown), { title: '均方根笔记' }),
+    );
+    const equations = [sample, exported].map((xml) => {
+      const doc = new DOMParser().parseFromString(xml, 'application/xml');
+      expect(doc.getElementsByTagName('m:oMath')).toHaveLength(12);
+      expect(doc.getElementsByTagName('m:oMathPara')).toHaveLength(4);
+      expect(doc.getElementsByTagName('m:nary')).toHaveLength(2);
+      expect(doc.getElementsByTagName('m:m')).toHaveLength(1);
+      expect(doc.getElementsByTagName('w:tbl')[0].getElementsByTagName('m:oMath')).toHaveLength(4);
+      return Array.from(doc.getElementsByTagName('m:oMath'), (eq) => eq.textContent);
+    });
+    expect(equations[0][0]).toBe('x1=3');
+    expect(equations[1]).toEqual(equations[0]);
+  });
 
   it('技术方案中的 Mermaid 提示和各行源码之间使用 Word 换行符', async () => {
     const { markdown } = await readSample('technical-proposal.md');
