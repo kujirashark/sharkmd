@@ -20,10 +20,12 @@ import {
   convertInchesToTwip,
 } from 'docx';
 import type { JSONContent } from '@tiptap/core';
+import { preparePictures, type DrawPicture } from './docx-media';
 
 export interface DocxExportOptions {
   title: string;
   author?: string;
+  basePath?: string | null;
   theme?: 'github-light' | 'github-dark';
 }
 
@@ -36,7 +38,8 @@ export interface DocxExportOptions {
  */
 export async function exportToDocx(doc: JSONContent, opts: DocxExportOptions): Promise<Blob> {
   const lists: OrderedLists = [];
-  const children = buildContent(doc.content ?? [], lists);
+  const draw = await preparePictures(doc, opts.basePath);
+  const children = buildContent(doc.content ?? [], { lists, draw, width: 600 });
   const date = new Date().toISOString().slice(0, 10);
   const author = opts.author ?? 'sharkmd';
 
@@ -105,11 +108,21 @@ export async function exportToDocx(doc: JSONContent, opts: DocxExportOptions): P
 
 type DocxBlock = IParagraphOptions | Table;
 type OrderedLists = Array<INumberingOptions['config'][number]>;
+interface Layout {
+  lists: OrderedLists;
+  draw: DrawPicture;
+  width: number;
+}
+
+// Word 以 twip 计量缩进，图片按 96 dpi 计量，即 1 像素为 15 twip。
+function inset(layout: Layout, twips: number): Layout {
+  return { ...layout, width: Math.max(1, Math.floor(layout.width - twips / 15)) };
+}
 
 // 先合并引用、列表等段落样式，最后再创建 Paragraph，避免重建实例时丢掉正文。
-function buildContent(nodes: JSONContent[], lists: OrderedLists): (Paragraph | Table)[] {
+function buildContent(nodes: JSONContent[], layout: Layout): (Paragraph | Table)[] {
   return nodes
-    .flatMap((node) => buildBlock(node, lists))
+    .flatMap((node) => buildBlock(node, layout))
     .map((block) => (block instanceof Table ? block : new Paragraph(block)));
 }
 
@@ -127,10 +140,10 @@ function quoteBlock(block: DocxBlock): DocxBlock {
   };
 }
 
-function buildBlock(node: JSONContent, lists: OrderedLists, level = 0): DocxBlock[] {
+function buildBlock(node: JSONContent, layout: Layout, level = 0): DocxBlock[] {
   switch (node.type) {
     case 'paragraph':
-      return [{ children: buildInlineChildren(node.content ?? []) }];
+      return [{ children: buildInlineChildren(node.content ?? [], layout) }];
     case 'heading': {
       const level = (node.attrs as any)?.level ?? 1;
       const headingLevel =
@@ -145,10 +158,12 @@ function buildBlock(node: JSONContent, lists: OrderedLists, level = 0): DocxBloc
                 : level === 5
                   ? HeadingLevel.HEADING_5
                   : HeadingLevel.HEADING_6;
-      return [{ heading: headingLevel, children: buildInlineChildren(node.content ?? []) }];
+      return [{ heading: headingLevel, children: buildInlineChildren(node.content ?? [], layout) }];
     }
     case 'blockquote':
-      return (node.content ?? []).flatMap((c) => buildBlock(c, lists, level)).map(quoteBlock);
+      return (node.content ?? [])
+        .flatMap((c) => buildBlock(c, inset(layout, convertInchesToTwip(0.4)), level))
+        .map(quoteBlock);
     case 'codeBlock': {
       const mermaid = node.attrs?.language === 'mermaid';
       const lines = collectText(node).split(/\r\n?|\n/);
@@ -174,7 +189,7 @@ function buildBlock(node: JSONContent, lists: OrderedLists, level = 0): DocxBloc
     case 'bulletList':
     case 'orderedList':
     case 'taskList':
-      return buildList(node, lists, level);
+      return buildList(node, layout, level);
     case 'horizontalRule':
       return [
         {
@@ -183,9 +198,7 @@ function buildBlock(node: JSONContent, lists: OrderedLists, level = 0): DocxBloc
         },
       ];
     case 'image': {
-      const src = (node.attrs as any)?.src ?? '';
-      const alt = (node.attrs as any)?.alt ?? '';
-      return imageFallbackParagraph(src, alt);
+      return [{ children: buildInlineChildren([node], layout), alignment: AlignmentType.CENTER }];
     }
     case 'mathDisplay': {
       const latex = (node.attrs as any)?.latex ?? '';
@@ -205,7 +218,7 @@ function buildBlock(node: JSONContent, lists: OrderedLists, level = 0): DocxBloc
       ];
     }
     case 'table':
-      return [buildTable(node, lists)];
+      return [buildTable(node, layout)];
     default:
       return [];
   }
@@ -234,9 +247,10 @@ function registerOrderedList(node: JSONContent, lists: OrderedLists, level: numb
   return { reference, level };
 }
 
-function buildList(node: JSONContent, lists: OrderedLists, level: number): DocxBlock[] {
+function buildList(node: JSONContent, layout: Layout, level: number): DocxBlock[] {
   const numbering =
-    node.type === 'orderedList' ? registerOrderedList(node, lists, level) : undefined;
+    node.type === 'orderedList' ? registerOrderedList(node, layout.lists, level) : undefined;
+  const inner = inset(layout, LIST_INDENT);
   const left = LIST_INDENT * (level + 1);
   const out: DocxBlock[] = [];
   for (const item of node.content ?? []) {
@@ -244,7 +258,7 @@ function buildList(node: JSONContent, lists: OrderedLists, level: number): DocxB
     const task = item.type === 'taskItem' || typeof item.attrs?.checked === 'boolean';
     const blocks = item.content ?? [];
     const first = blocks[0]?.type === 'paragraph' ? blocks[0] : undefined;
-    const children = buildInlineChildren(first?.content ?? []);
+    const children = buildInlineChildren(first?.content ?? [], inner);
     if (task) {
       children.unshift(
         new TextRun({
@@ -264,16 +278,16 @@ function buildList(node: JSONContent, lists: OrderedLists, level: number): DocxB
     // 只有首段带标记，续段对齐正文。Word 最多支持九级列表。
     for (const block of blocks.slice(first ? 1 : 0)) {
       if (block.type === 'paragraph') {
-        out.push({ children: buildInlineChildren(block.content ?? []), indent: { left } });
+        out.push({ children: buildInlineChildren(block.content ?? [], inner), indent: { left } });
       } else {
-        out.push(...buildBlock(block, lists, Math.min(level + 1, LIST_LEVELS - 1)));
+        out.push(...buildBlock(block, inner, Math.min(level + 1, LIST_LEVELS - 1)));
       }
     }
   }
   return out;
 }
 
-function buildTable(node: JSONContent, lists: OrderedLists): Table {
+function buildTable(node: JSONContent, layout: Layout): Table {
   const widths = inferColumnWidths(node);
   const rows: TableRow[] = [];
   for (const row of node.content ?? []) {
@@ -281,14 +295,16 @@ function buildTable(node: JSONContent, lists: OrderedLists): Table {
     const cells: TableCell[] = [];
     for (const cell of row.content ?? []) {
       const isHeader = cell.type === 'tableHeader';
-      const inner = buildContent(cell.content ?? [], lists);
+      const width = widths[cells.length] ?? 2000;
+      const cellLayout = { ...layout, width: Math.min(layout.width, Math.floor(width / 15)) };
+      const inner = buildContent(cell.content ?? [], inset(cellLayout, 240));
       cells.push(
         new TableCell({
           children: inner.length ? inner : [new Paragraph({ children: [new TextRun('')] })],
           shading: isHeader
             ? { type: ShadingType.CLEAR, color: 'auto', fill: 'F3F4F6' }
             : undefined,
-          width: { size: widths[cells.length] ?? 2000, type: WidthType.DXA },
+          width: { size: width, type: WidthType.DXA },
         }),
       );
     }
@@ -316,21 +332,6 @@ function inferColumnWidths(tableNode: JSONContent): number[] {
   return Array.from({ length: n }, (_, i) => (i === n - 1 ? total - each * (n - 1) : each));
 }
 
-function imageFallbackParagraph(src: string, alt: string): IParagraphOptions[] {
-  return [
-    {
-      children: [
-        new TextRun({
-          text: `[图片: ${alt || src || '无描述'}]`,
-          italics: true,
-          color: '6B7280',
-        }),
-      ],
-      alignment: AlignmentType.CENTER,
-    },
-  ];
-}
-
 // ──────────────────────────────────────────────────────────────────────────
 // Inline children
 // ──────────────────────────────────────────────────────────────────────────
@@ -347,7 +348,7 @@ function externalLink(node: JSONContent): string | undefined {
   }
 }
 
-function buildInlineChildren(content: JSONContent[]): ParagraphChild[] {
+function buildInlineChildren(content: JSONContent[], layout: Layout): ParagraphChild[] {
   const out: ParagraphChild[] = [];
   let group: { link: string; children: ParagraphChild[] } | undefined;
   for (const node of content) {
@@ -373,8 +374,11 @@ function buildInlineChildren(content: JSONContent[]): ParagraphChild[] {
         }),
       );
     } else if (node.type === 'image') {
-      const alt = (node.attrs as any)?.alt ?? 'image';
-      runs.push(new TextRun({ text: `[图片: ${alt}]`, italics: true, color: '6B7280' }));
+      const alt = node.attrs?.alt || '无描述';
+      runs.push(
+        layout.draw(node, layout.width) ??
+          new TextRun({ text: `[图片: ${alt}]`, italics: true, color: '6B7280' }),
+      );
     }
     // unknown → fall through silently
   }

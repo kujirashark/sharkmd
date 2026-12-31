@@ -164,7 +164,7 @@ export function MenuBar({
           if (!editor) return;
           const theme = useThemeStore.getState().theme === 'dark' ? 'github-dark' : 'github-light';
           try {
-            const blob = await exportToDocx(editor.getJSON(), { title: baseName, theme });
+            const blob = await exportToDocx(editor.getJSON(), { title: baseName, theme, basePath: activePath });
             const dest = await saveDialog({
               title: t('dialog.exportDocx'),
               defaultPath: baseName + '.docx',

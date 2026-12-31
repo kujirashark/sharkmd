@@ -38,6 +38,7 @@ pub fn run() {
             commands::fs::read_dir,
             commands::fs::watch,
             commands::fs::save_asset,
+            commands::image::read_document_image,
             commands::print::print_to_pdf,
             commands::draft::save_draft,
             commands::draft::list_drafts,

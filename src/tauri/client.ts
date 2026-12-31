@@ -34,6 +34,8 @@ export const tauri = {
   setSettings: (s: Settings) => invoke<void>('set_settings', { s }),
   saveAsset: (sourceDir: string, filename: string, bytes: Uint8Array) =>
     invoke<string>('save_asset', { sourceDir, filename, bytes: Array.from(bytes) }),
+  readDocumentImage: (documentPath: string, src: string) =>
+    invoke<ArrayBuffer>('read_document_image', { documentPath, src }),
   printToPdf: (path: string) => invoke<string>('print_to_pdf', { path }),
   listMarkdownFiles: (root: string) => invoke<MdFileEntry[]>('list_markdown_files', { root }),
   searchInFiles: (req: SearchRequest) => invoke<SearchMatch[]>('search_in_files', { req }),
