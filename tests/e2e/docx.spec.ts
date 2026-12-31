@@ -75,6 +75,8 @@ test('从菜单导出技术方案：Word 嵌入流程图和本地图片，网页
       markdown: [
         markdown,
         '[项目说明](https://example.org/doc?a=1&b=2)',
+        '行内公式 $E=mc^2$。',
+        '$$\n\\frac{1}{\\sqrt{2}}\n$$',
         configured,
         '```mermaid\n无法解析的图表\n  保留这一行\n```',
         configured,
@@ -98,6 +100,9 @@ test('从菜单导出技术方案：Word 嵌入流程图和本地图片，网页
   const doc = await zip.file('word/document.xml')!.async('string');
   const rels = await zip.file('word/_rels/document.xml.rels')!.async('string');
   expect(doc).toContain('<w:hyperlink');
+  expect(doc.match(/<m:oMath>/g)).toHaveLength(2);
+  expect(doc).toContain('<m:sSup>');
+  expect(doc).toMatch(/<m:oMathPara>.*<m:f>.*<m:rad>/);
   expect(rels).toContain('Target="https://example.org/doc?a=1&amp;b=2"');
   expect(doc).toContain('descr="架构示意图"');
   expect(doc).not.toContain('[图片:');

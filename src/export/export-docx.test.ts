@@ -99,20 +99,26 @@ describe('exportToDocx (real OOXML)', () => {
     expect(xml).toContain('b1');
   });
 
-  it('falls back math nodes to LaTeX source text', async () => {
-    const doc: JSONContent = { type: 'doc', content: [
-      { type: 'paragraph', content: [
-        { type: 'text', text: 'Energy ' },
-        { type: 'mathInline', attrs: { latex: 'E=mc^2' } },
-        { type: 'text', text: '.' },
-      ] },
-      { type: 'mathDisplay', attrs: { latex: '\\int_0^1 x\\,dx' } },
-    ] };
+  it('无法解析的行内和独立公式保留 LaTeX 源码', async () => {
+    const doc: JSONContent = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Energy ' },
+            { type: 'mathInline', attrs: { latex: 'E=mc^{' } },
+            { type: 'text', text: '.' },
+          ],
+        },
+        { type: 'mathDisplay', attrs: { latex: '\\unknown{x}' } },
+      ],
+    };
     const blob = await exportToDocx(doc, { title: 't' });
     const files = await unpack(blob);
     const xml = files['word/document.xml'];
-    expect(xml).toContain('$E=mc^2$');
-    expect(xml).toContain('$\\int_0^1 x\\,dx$');
+    expect(xml).toContain('$E=mc^{$');
+    expect(xml).toContain('$$\\unknown{x}$$');
   });
 
   it('marks mermaid code blocks as a fallback notice', async () => {

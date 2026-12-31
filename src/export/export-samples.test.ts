@@ -26,7 +26,7 @@ const samples = [
     file: 'paper.md',
     title: '论文样例',
     expected: ['本地文档交付工具的可用性研究样例', '结构保持率'],
-    docxOnly: ['$E=mc^2$', 'R ='],
+    docxOnly: ['<m:sSup>', '<m:oMathPara>', '<m:f>', '<m:t>×</m:t>'],
     htmlOnly: ['class="katex"', 'class="math-display"'],
   },
   {

@@ -22,6 +22,7 @@ import {
 import type { JSONContent } from '@tiptap/core';
 import { codeText, isMermaid } from './code-block';
 import { preparePictures, type DrawPicture } from './docx-media';
+import { formulaRuns } from './docx-math';
 
 export interface DocxExportOptions {
   title: string;
@@ -32,7 +33,7 @@ export interface DocxExportOptions {
 
 /**
  * 将 TipTap 文档转换为 OOXML 格式的 Word 文件。
- * 公式保留 LaTeX，Mermaid 图表无法嵌入时回退到源码。
+ * 公式和 Mermaid 图表无法转换时保留源码。
  */
 export async function exportToDocx(doc: JSONContent, opts: DocxExportOptions): Promise<Blob> {
   const lists: OrderedLists = [];
@@ -201,19 +202,10 @@ function buildBlock(node: JSONContent, layout: Layout, level = 0): DocxBlock[] {
       return [{ children: buildInlineChildren([node], layout), alignment: AlignmentType.CENTER }];
     }
     case 'mathDisplay': {
-      const latex = (node.attrs as any)?.latex ?? '';
       return [
         {
           alignment: AlignmentType.CENTER,
-          children: [
-            new TextRun({
-              text: `$$${latex}$$`,
-              italics: true,
-              font: 'Cambria Math',
-              color: '1F2937',
-            }),
-          ],
-          shading: { type: ShadingType.CLEAR, color: 'auto', fill: 'F9FAFB' },
+          children: formulaRuns(node.attrs?.latex ?? '', true),
         },
       ];
     }
@@ -364,15 +356,7 @@ function buildInlineChildren(content: JSONContent[], layout: Layout): ParagraphC
     } else if (node.type === 'hardBreak') {
       runs.push(new TextRun({ break: 1 }));
     } else if (node.type === 'mathInline') {
-      const latex = (node.attrs as any)?.latex ?? '';
-      runs.push(
-        new TextRun({
-          text: `$${latex}$`,
-          italics: true,
-          font: 'Cambria Math',
-          color: '1F2937',
-        }),
-      );
+      runs.push(...formulaRuns(node.attrs?.latex ?? '', false));
     } else if (node.type === 'image') {
       const alt = node.attrs?.alt || '无描述';
       runs.push(
